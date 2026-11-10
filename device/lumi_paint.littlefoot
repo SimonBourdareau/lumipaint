@@ -244,6 +244,7 @@ const int kSlotBlock    = 110;
 /* What the block says it is, so a chain that misbehaves can be read rather than guessed
    at. Sent with the other reports; a MIDI monitor shows it as this slot's value. */
 const int kSlotType     = 102;
+const int kSlotTypeFirst = 103;
 
 void sendReport(int slot, int value) {
     sendMIDI(kReportStatus | controlChannel, slot & 0x7F, clamp(0, 127, value));
@@ -345,23 +346,14 @@ int decodeConfigValue(int item, int value) {
     return value;
 }
 
-bool isPadOrControlBlock(int type) {
-    return type == 1 || type == 2 || type == 3 || type == 4
-            || type == 5 || type == 8 || type == 9;
-}
-
 void sendConfigItemToCluster(int itemId) {
     int n = getNumBlocksInCurrentCluster();
 
     if (n < 2) { return; }
 
     for (int i = 0; i < n; i = i + 1) {
-        int id = getBlockIdForBlockInCluster(i);
-
-        /* Not to a pad: an octave means nothing to one, and the item id would set some
-           unrelated setting of its own. */
-        if (id != getBlockIDForIndex(0) && !isPadOrControlBlock(getBlockTypeForID(id))) {
-            setRemoteConfig(id, itemId, getLocalConfig(itemId));
+        if (getBlockIdForBlockInCluster(i) != getBlockIDForIndex(0)) {
+            setRemoteConfig(getBlockIdForBlockInCluster(i), itemId, getLocalConfig(itemId));
         }
     }
 }
@@ -460,7 +452,14 @@ void pollWindow() {
     if (w != lastSentWidth || sayAgain) {
         lastSentWidth = w;
         sendReport(kSlotWidth, w);
-        sendReport(kSlotType, getBlockTypeForID(getBlockIDForIndex(0)));
+        /*
+            What this block says it is, and what the block the topology calls first says it
+            is. Reported rather than acted on: a guard written from the numbers the host
+            library documents for a LUMI silenced a real one, so both numbers have to be
+            read off the wire before anything depends on either.
+        */
+        sendReport(kSlotType, getBlockTypeForID(getBlockIdForBlockInCluster(getClusterIndex())));
+        sendReport(kSlotTypeFirst, getBlockTypeForID(getBlockIDForIndex(0)));
     }
 
     /* The periodic re-report, restored.
@@ -744,30 +743,7 @@ bool handleControlChange(int controller, int value) {
     return false;
 }
 
-/*
-    Whether this program should answer at all on the block it finds itself on.
-
-    A chain can hold a Lightpad as easily as a keyboard, and every block in it sees the
-    same MIDI. LumiPaint's colours are ordinary aftertouch and controllers, so a Lightpad
-    took them as its own.
-
-    Written as a list of what to refuse rather than of what to accept, and that way round
-    on purpose. This program is only ever loaded onto a keyboard, so the check is a guard
-    against the chain rather than a test of identity - and if a keyboard ever reports a
-    number nobody here expected, the cost of guessing wrong must be a pad that flickers,
-    not a keyboard that has gone dark. Refused: 1 and 8 Lightpad, 2 Live, 3 Loop, 4
-    Developer Control, 5 Touch, 9 Airwave.
-*/
-bool isKeyboardBlock() {
-    int type = getBlockTypeForID(getBlockIDForIndex(0));
-
-    return type != 1 && type != 2 && type != 3 && type != 4
-            && type != 5 && type != 8 && type != 9;
-}
-
 void handleMIDI(int byte0, int byte1, int byte2) {
-    if (!isKeyboardBlock()) { return; }
-
     int mChannel = byte0 & 0x0F;
     int status = (byte0 >> 4) & 0x0F;
 
