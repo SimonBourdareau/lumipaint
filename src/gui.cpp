@@ -635,6 +635,33 @@ private:
             ImGui::EndCombo();
         }
 
+        /*
+            The other way of reaching the keyboard, offered as a test rather than used.
+
+            A program event travels inside ROLI's own SysEx and is delivered to the program
+            on one keyboard, to the exclusion of everything else on the chain. Everything
+            this plugin does still goes as ordinary MIDI; this says whether the other route
+            works on this rig before anything is moved onto it.
+        */
+        ImGui::SameLine (0.0f, 12.0f);
+
+        if (ImGui::SmallButton ("ping programs"))
+            owner->link.pingPrograms();
+
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip ("Sends a program event to each keyboard and counts the replies.\n"
+                               "Nothing else uses this route yet.");
+
+        const int replies = owner->link.programRepliesSeen();
+
+        if (replies > 0)
+        {
+            ImGui::SameLine();
+            ImGui::TextDisabled ("%d repl%s, last from position %d",
+                                 replies, replies == 1 ? "y" : "ies",
+                                 owner->link.lastProgramReply() & 15);
+        }
+
         ImGui::SameLine (0.0f, 20.0f);
 
         ImGui::SameLine (0.0f, 20.0f);

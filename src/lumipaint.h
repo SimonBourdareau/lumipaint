@@ -22,6 +22,7 @@
 #include "device_claim.h"
 
 #include <atomic>
+#include <functional>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -920,6 +921,29 @@ public:
 
     /* The label for the block at this position in the chain, or an empty string. */
     std::string unitLabel (int position) const;
+
+    /*
+        A message to the program running on a keyboard, carried in ROLI's own SysEx.
+
+        Three 32-bit integers, delivered to the program's handleMessage and to nothing else
+        - no channel to reserve, no controller numbers to deconflict, and invisible to any
+        other program on the chain. Everything this plugin does still travels as ordinary
+        MIDI; this is the route it would move onto, and it is here to be proven first.
+    */
+    void sendProgramEvent (int unitIndex, int first, int second, int third);
+
+    /* Diverts built packets, so a test can read what would go out without a keyboard. */
+    void setPacketSink (std::function<void (const unsigned char *, size_t)> sink);
+
+    /* Asks every keyboard on the chain to answer, and how many have. */
+    void pingPrograms();
+    int programRepliesSeen() const { return programReplies.load (std::memory_order_relaxed); }
+    int lastProgramReply() const { return lastReply.load (std::memory_order_relaxed); }
+
+    std::atomic<int> programReplies;
+    std::atomic<int> lastReply;
+    std::atomic<int> pingsSent;
+    std::function<void (const unsigned char *, size_t)> packetSink;
     std::atomic<int> sendLow;
     std::atomic<int> sendHigh;
 

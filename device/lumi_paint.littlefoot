@@ -236,6 +236,20 @@ int refreshCursor;
 // Marks a block-to-block message as one of ours: handleMessage sees everything.
 const int kRangeTag = 0x4C50;
 
+/*
+    A message from the host, rather than from another block.
+
+    handleMessage sees both: what a neighbour sends with sendMessageToBlock, and what the
+    host sends as a program event, which travels inside ROLI's own SysEx and reaches no
+    other program. The two are told apart by the tag, as block messages already are.
+
+    Answered rather than acted on for now. Everything this program does still arrives as
+    ordinary MIDI; this is here to show the way back works before anything is moved onto
+    it, since a route that is half proven is worse than one that is not used at all.
+*/
+const int kHostPing = 0x4C51;
+const int kHostPong = 0x4C52;
+
 const int kReportStatus = 0xA0;
 const int kSlotWidth    = 100;
 const int kSlotBase     = 101;
@@ -425,6 +439,13 @@ void reportRange() {
 /* A neighbour's range, relayed on to the host. Ignored unless this is the block that
    can reach it, so the message going to every block in the cluster is harmless. */
 void handleMessage(int data1, int data2, int data3) {
+    if (data1 == kHostPing) {
+        /* What came, who answered, and where this block sits - enough to tell which
+           keyboard replied and that the numbers survived the trip. */
+        sendMessageToHost(kHostPong, data2, getClusterXpos());
+        return;
+    }
+
     if (data1 != kRangeTag) { return; }
 
     /* Relayed without checking whether this block is the one the host listens to. If

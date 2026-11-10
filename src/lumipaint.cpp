@@ -278,6 +278,10 @@ LumiLink::LumiLink()
     : backend (new Backend()), selectionChanged (false), refreshCountdown (0),
       running (false), connected (false), externalInput (false)
 {
+    programReplies.store (0, std::memory_order_relaxed);
+    lastReply.store (-1, std::memory_order_relaxed);
+    pingsSent.store (0, std::memory_order_relaxed);
+
     for (int i = 0; i < 128; ++i)
     {
         baseColour[i].store (defaultColourForNote (i), std::memory_order_relaxed);
@@ -3498,6 +3502,98 @@ void LumiLink::applyMirroredConfig (int item, int value)
 }
 
 /*
+    ROLI's packet framing, written from their own protocol sources.
+
+    F0 00 21 10 77, the index of the unit the packet is for, then a stream of 7-bit values
+    packed low bits first, then a checksum of everything after the header and F7. The
+    checksum starts at the byte count and folds each byte in as checksum * 3 + byte, kept
+    to seven bits.
+
+    Only one message is built here: a program event, type 3, followed by its three 32-bit
+    values. The rest of ROLI's protocol is the keyboard's own business and this plugin has
+    nothing to say in it.
+*/
+void LumiLink::sendProgramEvent (int unitIndex, int first, int second, int third)
+{
+    if (unitIndex < 0 || unitIndex > 63)
+        return;
+
+    std::vector<unsigned char> packet { 0xf0, 0x00, 0x21, 0x10, 0x77, (unsigned char) unitIndex };
+
+    unsigned char current = 0;
+    int bitsUsed = 0;
+
+    auto writeBits = [&] (uint32_t value, int count)
+    {
+        while (count > 0)
+        {
+            const int room = 7 - bitsUsed;
+            const int take = count < room ? count : room;
+
+            current = (unsigned char) (current | ((value & ((take == 32 ? 0xffffffffu : (1u << take) - 1u))) << bitsUsed));
+            value >>= take;
+            bitsUsed += take;
+            count -= take;
+
+            if (bitsUsed == 7)
+            {
+                packet.push_back (current);
+                current = 0;
+                bitsUsed = 0;
+            }
+        }
+    };
+
+    writeBits (0x03, 7);
+    writeBits ((uint32_t) first, 32);
+    writeBits ((uint32_t) second, 32);
+    writeBits ((uint32_t) third, 32);
+
+    if (bitsUsed != 0)
+        packet.push_back (current);
+
+    const size_t headerBytes = 6;
+    unsigned char checksum = (unsigned char) (packet.size() - headerBytes);
+
+    for (size_t i = headerBytes; i < packet.size(); ++i)
+        checksum = (unsigned char) (checksum + (checksum * 2 + packet[i]));
+
+    packet.push_back ((unsigned char) (checksum & 0x7f));
+    packet.push_back (0xf7);
+
+    if (packetSink)
+    {
+        packetSink (packet.data(), packet.size());
+        return;
+    }
+
+    sendRaw (packet.data(), packet.size());
+}
+
+void LumiLink::setPacketSink (std::function<void (const unsigned char *, size_t)> sink)
+{
+    packetSink = std::move (sink);
+}
+
+void LumiLink::pingPrograms()
+{
+    std::vector<int> indices;
+
+    {
+        const std::lock_guard<std::mutex> lock (unitMutex);
+
+        for (int position = 0; position < kMaxUnits; ++position)
+            if (units[position].index >= 0)
+                indices.push_back (units[position].index);
+    }
+
+    const int ping = pingsSent.fetch_add (1, std::memory_order_relaxed) + 1;
+
+    for (int index : indices)
+        sendProgramEvent (index, 0x4C51, ping, 0);
+}
+
+/*
     What a ROLI packet says about the units on the port.
 
     The framing is F0 00 21 10 77, then the index of the unit that sent it, then a stream of
@@ -3599,6 +3695,26 @@ void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
                 const int second = read (7);
                 read (5);
                 links.emplace_back (first, second);
+            }
+
+            continue;
+        }
+
+        if (type == 0x28)
+        {
+            /* The program on a keyboard answering. Three 32-bit values, the first saying
+               which of this plugin's messages it is. */
+            if (remaining() < 96)
+                return;
+
+            const int first = read (32);
+            const int second = read (32);
+            const int third = read (32);
+
+            if (first == 0x4C52)
+            {
+                programReplies.fetch_add (1, std::memory_order_relaxed);
+                lastReply.store (second * 16 + (third & 15), std::memory_order_relaxed);
             }
 
             continue;
