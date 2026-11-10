@@ -529,7 +529,10 @@ void LumiLink::start()
     try
     {
         backend->in.reset (new RtMidiIn (RtMidi::UNSPECIFIED, "LumiPaint"));
-        backend->in->ignoreTypes (true, true, true);
+        /* SysEx is wanted: a keyboard announces its serial, its firmware and its name in
+           it, and nothing else says which keyboard is which. Timing and active sensing
+           stay ignored. */
+        backend->in->ignoreTypes (false, true, true);
         backend->in->setCallback (&LumiLink::incomingCallback, this);
     }
     catch (RtMidiError &)
@@ -586,6 +589,13 @@ void LumiLink::incomingCallback (double timeStamp, std::vector<unsigned char> *m
 
 void LumiLink::handleIncoming (const unsigned char *bytes, size_t length)
 {
+    /* A keyboard's own announcements, which the three-byte decoder below has no shape for. */
+    if (length > 3 && bytes[0] == 0xf0)
+    {
+        readDeviceSysex (bytes, length);
+        return;
+    }
+
     if (length < 3)
         return;
 
@@ -3485,6 +3495,250 @@ void LumiLink::applyMirroredConfig (int item, int value)
            is what lets two blocks sit in different registers. */
         sentOctave = linkOctaves.load (std::memory_order_relaxed) != 0 ? -1000 : value;
     }
+}
+
+/*
+    What a ROLI packet says about the units on the port.
+
+    The framing is F0 00 21 10 77, then the index of the unit that sent it, then a stream of
+    7-bit values packed low bits first, then a checksum and F7. In that stream: a 32-bit
+    timestamp, then messages, each starting with a 7-bit type. Only three are of any use
+    here - 1 and 4 list every unit with its serial and the links between them, 7 gives one
+    unit its name - and anything else ends the walk, since a type of unknown length cannot
+    be stepped over.
+
+    The label kept is the tail of the name, or of the serial when a unit has no name, which
+    is what is printed on the keyboard and what anybody would call it.
+*/
+void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
+{
+    if (size < 9 || data[0] != 0xf0 || data[size - 1] != 0xf7)
+        return;
+
+    if (data[1] != 0x00 || data[2] != 0x21 || data[3] != 0x10 || data[4] != 0x77)
+        return;
+
+    const unsigned char *body = data + 6;
+    const size_t bodySize = size - 8;
+
+    size_t atByte = 0;
+    int atBit = 0;
+
+    auto remaining = [&] { return (int) ((bodySize - atByte) * 7 - (size_t) atBit); };
+
+    auto read = [&] (int wanted)
+    {
+        uint32_t value = 0;
+        int shift = 0;
+
+        while (wanted > 0 && atByte < bodySize)
+        {
+            const uint32_t current = (uint32_t) (body[atByte] >> atBit);
+            const int available = 7 - atBit;
+
+            if (available > wanted)
+            {
+                value |= (current & ((1u << wanted) - 1u)) << shift;
+                atBit += wanted;
+                break;
+            }
+
+            value |= current << shift;
+            wanted -= available;
+            shift += available;
+            atBit = 0;
+            ++atByte;
+        }
+
+        return (int) value;
+    };
+
+    if (remaining() < 32)
+        return;
+
+    read (32);
+
+    std::vector<std::pair<int, std::string>> serials;
+    std::vector<std::pair<int, int>> links;
+    std::vector<std::pair<int, std::string>> names;
+
+    while (remaining() >= 7)
+    {
+        const int type = read (7);
+
+        if (type == 0)
+            break;
+
+        if (type == 0x01 || type == 0x04)
+        {
+            read (8);
+            const int numUnits = read (7);
+            const int numLinks = read (8);
+
+            if (numUnits < 0 || numUnits > 32 || numLinks < 0 || numLinks > 64
+                 || remaining() < numUnits * 125 + numLinks * 24)
+                return;
+
+            for (int i = 0; i < numUnits; ++i)
+            {
+                std::string serial;
+
+                for (int n = 0; n < 16; ++n)
+                    serial += (char) read (7);
+
+                const int index = read (7);
+                read (5);
+                read (1);
+                serials.emplace_back (index, serial);
+            }
+
+            for (int i = 0; i < numLinks; ++i)
+            {
+                const int first = read (7);
+                read (5);
+                const int second = read (7);
+                read (5);
+                links.emplace_back (first, second);
+            }
+
+            continue;
+        }
+
+        if (type == 0x06 || type == 0x07)
+        {
+            const int index = read (7);
+            const int length = read (7);
+
+            if (length < 0 || length > 64 || remaining() < length * 7)
+                return;
+
+            std::string text;
+
+            for (int n = 0; n < length; ++n)
+            {
+                const char ch = (char) read (7);
+
+                if (ch != 0)
+                    text += ch;
+            }
+
+            if (type == 0x07)
+                names.emplace_back (index, text);
+
+            continue;
+        }
+
+        break;
+    }
+
+    if (serials.empty() && names.empty())
+        return;
+
+    const std::lock_guard<std::mutex> lock (unitMutex);
+
+    /*
+        The chain in order.
+
+        A link names the two units it joins, and a chain is a line, so the unit that is
+        never the second of a link is the one at one end - and following the links from
+        there gives the order they sit in. Falls back to the order they were announced in,
+        which is what a lone keyboard gives anyway.
+    */
+    if (! serials.empty())
+    {
+        std::vector<int> order;
+
+        for (const auto &pair : serials)
+            order.push_back (pair.first);
+
+        std::vector<int> head;
+
+        for (int index : order)
+        {
+            bool isSecond = false;
+
+            for (const auto &link : links)
+                if (link.second == index)
+                    isSecond = true;
+
+            if (! isSecond)
+                head.push_back (index);
+        }
+
+        if (! links.empty() && head.size() == 1)
+        {
+            std::vector<int> chain { head[0] };
+
+            for (size_t step = 0; step < links.size(); ++step)
+            {
+                bool grew = false;
+
+                for (const auto &link : links)
+                {
+                    if (link.first != chain.back())
+                        continue;
+
+                    bool already = false;
+
+                    for (int seen : chain)
+                        if (seen == link.second)
+                            already = true;
+
+                    if (! already)
+                    {
+                        chain.push_back (link.second);
+                        grew = true;
+                        break;
+                    }
+                }
+
+                if (! grew)
+                    break;
+            }
+
+            if (chain.size() == order.size())
+                order = chain;
+        }
+
+        for (int position = 0; position < kMaxUnits; ++position)
+            units[position].index = position < (int) order.size() ? order[position] : -1;
+    }
+
+    for (int position = 0; position < kMaxUnits; ++position)
+    {
+        const int index = units[position].index;
+
+        if (index < 0)
+            continue;
+
+        std::string text;
+
+        for (const auto &pair : names)
+            if (pair.first == index && ! pair.second.empty())
+                text = pair.second;
+
+        if (text.empty())
+            for (const auto &pair : serials)
+                if (pair.first == index)
+                    text = pair.second;
+
+        if (text.empty())
+            continue;
+
+        const std::string tail = text.size() > 4 ? text.substr (text.size() - 4) : text;
+
+        std::snprintf (units[position].label, sizeof (units[position].label), "%s", tail.c_str());
+    }
+}
+
+std::string LumiLink::unitLabel (int position) const
+{
+    if (position < 0 || position >= kMaxUnits)
+        return {};
+
+    const std::lock_guard<std::mutex> lock (unitMutex);
+
+    return units[position].label;
 }
 
 void LumiLink::setClusterWidth (int blocks)

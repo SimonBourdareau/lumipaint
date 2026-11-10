@@ -31,3 +31,9 @@ __pycache__/
 # not committed
 release/
 *.zip
+clap-src/
+rtmidi/
+imgui/
+build/
+obj/
+lumipaint_sysex_test

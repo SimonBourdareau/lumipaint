@@ -890,6 +890,36 @@ private:
     std::string openedInput;
     mutable std::mutex inputMutex;
     std::atomic<int> blockLow[5];
+
+    /*
+        What each keyboard calls itself, read from the keyboard's own SysEx.
+
+        A LUMI announces its serial, its firmware and its name unprompted, in ROLI's packed
+        protocol - the traffic this plugin otherwise has no use for. Two keyboards on one
+        port are otherwise told apart only by where they sit, which says nothing about which
+        is which when they are unplugged and swapped.
+
+        Held as a short label, the tail of the name or of the serial, which is what is
+        printed on the keyboard itself and what anybody would use to name one.
+    */
+    static const int kMaxUnits = 5;
+
+    struct Unit
+    {
+        int index = -1;
+        char label[8] = {};
+    };
+
+    Unit units[kMaxUnits];
+    mutable std::mutex unitMutex;
+
+public:
+    /* Reads a ROLI SysEx packet, keeping serials, names and the order the units are
+       chained in. Anything that is not one is left alone. */
+    void readDeviceSysex (const unsigned char *data, size_t size);
+
+    /* The label for the block at this position in the chain, or an empty string. */
+    std::string unitLabel (int position) const;
     std::atomic<int> sendLow;
     std::atomic<int> sendHigh;
 

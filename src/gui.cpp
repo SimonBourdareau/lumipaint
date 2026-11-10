@@ -981,8 +981,22 @@ private:
                    and the compiler says so. A block index is single digit in practice,
                    but a warning that is right about the arithmetic and wrong about the
                    data is still a warning everyone learns to scroll past. */
-                char label[24];
-                std::snprintf (label, sizeof (label), "block %d", b + 1);
+                /*
+                    The keyboard's own name beside the block, when it has said one.
+
+                    Two keyboards sit end to end and look identical; the four characters
+                    printed on the unit are how anybody tells them apart, and the keyboard
+                    announces them itself. Without it the brackets say only first and
+                    second, which changes meaning the moment they are unplugged and swapped.
+                */
+                const std::string unit = owner->link.unitLabel (b);
+
+                char label[32];
+
+                if (unit.empty())
+                    std::snprintf (label, sizeof (label), "block %d", b + 1);
+                else
+                    std::snprintf (label, sizeof (label), "block %d  %s", b + 1, unit.c_str());
                 draw->AddText (ImVec2 (x0 + 3.0f, y - 15.0f), tint, label);
             }
         }
