@@ -246,6 +246,17 @@ const int kSlotBlock    = 110;
 const int kSlotType     = 102;
 const int kSlotTypeFirst = 103;
 
+/*
+    This block's own id, in two halves because an id is wider than a value.
+
+    The point is to pair it with the index ROLI's own SysEx packets carry - the byte after
+    the header, with bit 6 set on the way back. If the two agree, the plugin can put a name
+    and a serial against the right keyboard; if they do not, the name it reads belongs to
+    whichever block it happens to be counting.
+*/
+const int kSlotIdLow    = 104;
+const int kSlotIdHigh   = 105;
+
 void sendReport(int slot, int value) {
     sendMIDI(kReportStatus | controlChannel, slot & 0x7F, clamp(0, 127, value));
 }
@@ -464,6 +475,8 @@ void pollWindow() {
     */
     sendReport(kSlotType, getBlockTypeForID(getBlockIdForBlockInCluster(getClusterIndex())));
     sendReport(kSlotTypeFirst, getBlockTypeForID(getBlockIDForIndex(0)));
+    sendReport(kSlotIdLow, getBlockIDForIndex(0) & 0x7F);
+    sendReport(kSlotIdHigh, (getBlockIDForIndex(0) >> 7) & 0x7F);
 
     /* The periodic re-report, restored.
 
