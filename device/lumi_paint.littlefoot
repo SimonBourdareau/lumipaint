@@ -452,15 +452,18 @@ void pollWindow() {
     if (w != lastSentWidth || sayAgain) {
         lastSentWidth = w;
         sendReport(kSlotWidth, w);
-        /*
-            What this block says it is, and what the block the topology calls first says it
-            is. Reported rather than acted on: a guard written from the numbers the host
-            library documents for a LUMI silenced a real one, so both numbers have to be
-            read off the wire before anything depends on either.
-        */
-        sendReport(kSlotType, getBlockTypeForID(getBlockIdForBlockInCluster(getClusterIndex())));
-        sendReport(kSlotTypeFirst, getBlockTypeForID(getBlockIDForIndex(0)));
     }
+
+    /*
+        What this block says it is, and what the block the topology calls first says it is.
+
+        Reported rather than acted on: a guard written from the numbers the host library
+        documents for a LUMI silenced a real one, so both numbers have to be read off the
+        wire before anything depends on either. Sent every tick rather than with the width,
+        which only goes out when it changes - a short capture missed it entirely.
+    */
+    sendReport(kSlotType, getBlockTypeForID(getBlockIdForBlockInCluster(getClusterIndex())));
+    sendReport(kSlotTypeFirst, getBlockTypeForID(getBlockIDForIndex(0)));
 
     /* The periodic re-report, restored.
 
