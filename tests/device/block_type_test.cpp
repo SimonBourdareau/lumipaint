@@ -12,6 +12,27 @@ static const char* const protos[] = {
 
 static int blockType = 7;
 
+/* What each number is, as the host library numbers them - and what an unexpected one
+   should be called, since the point of the test is that those still work. */
+static const char* typeName (int type)
+{
+    switch (type)
+    {
+        case 0:  return "unknown";
+        case 1:  return "Lightpad";
+        case 2:  return "Live";
+        case 3:  return "Loop";
+        case 4:  return "Dev Control";
+        case 5:  return "Touch";
+        case 6:  return "Seaboard";
+        case 7:  return "LUMI Keys";
+        case 8:  return "Lightpad Pro";
+        case 9:  return "Airwave";
+        case 10: return "ROLI Piano 49";
+        default: return "something new";
+    }
+}
+
 static int32 nStub (void*, const int32*) { return 0; }
 static int32 nType (void*, const int32*) { return blockType; }
 static int32 nConfig (void*, const int32* a) { return a[0] == 33 ? 100 : 0; }
@@ -110,7 +131,7 @@ int main (int argc, char** argv)
 
     const int heapStart = c.compiledObjectCode.size();
 
-    for (int type : { 7, 10, 1, 6 })
+    for (int type : { 7, 10, 0, 6, 11, 1, 8, 5 })
     {
         blockType = type;
 
@@ -135,8 +156,7 @@ int main (int argc, char** argv)
             after = after * 31u + rn.getHeapByte (i);
 
         std::printf ("block type %2d (%-13s): colour messages %s\n", type,
-                     type == 7 ? "LUMI Keys" : (type == 10 ? "ROLI Piano 49"
-                        : (type == 1 ? "Lightpad" : "Seaboard")),
+                     typeName (type),
                      before == after ? "ignored" : "taken");
     }
 

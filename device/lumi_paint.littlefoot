@@ -241,6 +241,10 @@ const int kSlotWidth    = 100;
 const int kSlotBase     = 101;
 const int kSlotBlock    = 110;
 
+/* What the block says it is, so a chain that misbehaves can be read rather than guessed
+   at. Sent with the other reports; a MIDI monitor shows it as this slot's value. */
+const int kSlotType     = 102;
+
 void sendReport(int slot, int value) {
     sendMIDI(kReportStatus | controlChannel, slot & 0x7F, clamp(0, 127, value));
 }
@@ -341,6 +345,11 @@ int decodeConfigValue(int item, int value) {
     return value;
 }
 
+bool isPadOrControlBlock(int type) {
+    return type == 1 || type == 2 || type == 3 || type == 4
+            || type == 5 || type == 8 || type == 9;
+}
+
 void sendConfigItemToCluster(int itemId) {
     int n = getNumBlocksInCurrentCluster();
 
@@ -348,11 +357,10 @@ void sendConfigItemToCluster(int itemId) {
 
     for (int i = 0; i < n; i = i + 1) {
         int id = getBlockIdForBlockInCluster(i);
-        int type = getBlockTypeForID(id);
 
-        /* Keyboards only. An octave means nothing to a Lightpad, and writing one to it
-           would set some unrelated setting of its own. */
-        if (id != getBlockIDForIndex(0) && (type == 7 || type == 10)) {
+        /* Not to a pad: an octave means nothing to one, and the item id would set some
+           unrelated setting of its own. */
+        if (id != getBlockIDForIndex(0) && !isPadOrControlBlock(getBlockTypeForID(id))) {
             setRemoteConfig(id, itemId, getLocalConfig(itemId));
         }
     }
@@ -452,6 +460,7 @@ void pollWindow() {
     if (w != lastSentWidth || sayAgain) {
         lastSentWidth = w;
         sendReport(kSlotWidth, w);
+        sendReport(kSlotType, getBlockTypeForID(getBlockIDForIndex(0)));
     }
 
     /* The periodic re-report, restored.
@@ -736,17 +745,24 @@ bool handleControlChange(int controller, int value) {
 }
 
 /*
-    Whether this block is a keyboard this program has any business running on.
+    Whether this program should answer at all on the block it finds itself on.
 
-    A chain can hold a Lightpad as easily as another keyboard, and every block in it sees
-    the same MIDI. Without this, a Lightpad took LumiPaint's colour messages as its own -
-    they are ordinary aftertouch and controllers, and nothing in them says who they are
-    for. Seven is LUMI Keys and ten is the ROLI Piano 49.
+    A chain can hold a Lightpad as easily as a keyboard, and every block in it sees the
+    same MIDI. LumiPaint's colours are ordinary aftertouch and controllers, so a Lightpad
+    took them as its own.
+
+    Written as a list of what to refuse rather than of what to accept, and that way round
+    on purpose. This program is only ever loaded onto a keyboard, so the check is a guard
+    against the chain rather than a test of identity - and if a keyboard ever reports a
+    number nobody here expected, the cost of guessing wrong must be a pad that flickers,
+    not a keyboard that has gone dark. Refused: 1 and 8 Lightpad, 2 Live, 3 Loop, 4
+    Developer Control, 5 Touch, 9 Airwave.
 */
 bool isKeyboardBlock() {
     int type = getBlockTypeForID(getBlockIDForIndex(0));
 
-    return type == 7 || type == 10;
+    return type != 1 && type != 2 && type != 3 && type != 4
+            && type != 5 && type != 8 && type != 9;
 }
 
 void handleMIDI(int byte0, int byte1, int byte2) {
