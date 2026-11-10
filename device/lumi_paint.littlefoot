@@ -347,8 +347,13 @@ void sendConfigItemToCluster(int itemId) {
     if (n < 2) { return; }
 
     for (int i = 0; i < n; i = i + 1) {
-        if (getBlockIdForBlockInCluster(i) != getBlockIDForIndex(0)) {
-            setRemoteConfig(getBlockIdForBlockInCluster(i), itemId, getLocalConfig(itemId));
+        int id = getBlockIdForBlockInCluster(i);
+        int type = getBlockTypeForID(id);
+
+        /* Keyboards only. An octave means nothing to a Lightpad, and writing one to it
+           would set some unrelated setting of its own. */
+        if (id != getBlockIDForIndex(0) && (type == 7 || type == 10)) {
+            setRemoteConfig(id, itemId, getLocalConfig(itemId));
         }
     }
 }
@@ -730,7 +735,23 @@ bool handleControlChange(int controller, int value) {
     return false;
 }
 
+/*
+    Whether this block is a keyboard this program has any business running on.
+
+    A chain can hold a Lightpad as easily as another keyboard, and every block in it sees
+    the same MIDI. Without this, a Lightpad took LumiPaint's colour messages as its own -
+    they are ordinary aftertouch and controllers, and nothing in them says who they are
+    for. Seven is LUMI Keys and ten is the ROLI Piano 49.
+*/
+bool isKeyboardBlock() {
+    int type = getBlockTypeForID(getBlockIDForIndex(0));
+
+    return type == 7 || type == 10;
+}
+
 void handleMIDI(int byte0, int byte1, int byte2) {
+    if (!isKeyboardBlock()) { return; }
+
     int mChannel = byte0 & 0x0F;
     int status = (byte0 >> 4) & 0x0F;
 
