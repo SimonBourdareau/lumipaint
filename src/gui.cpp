@@ -645,6 +645,12 @@ private:
         */
         ImGui::SameLine (0.0f, 12.0f);
 
+        /* What is reaching the keyboard, in numbers rather than impressions. */
+        ImGui::SameLine (0.0f, 12.0f);
+        ImGui::TextDisabled ("%d notes/s, tick %d ms",
+                             owner->link.notesPerSecond.load (std::memory_order_relaxed),
+                             owner->link.measuredTickMs.load (std::memory_order_relaxed));
+
         if (ImGui::SmallButton ("ping programs"))
             owner->link.pingPrograms();
 

@@ -278,6 +278,9 @@ LumiLink::LumiLink()
     : backend (new Backend()), selectionChanged (false), refreshCountdown (0),
       running (false), connected (false), externalInput (false)
 {
+    notesWritten.store (0, std::memory_order_relaxed);
+    notesPerSecond.store (0, std::memory_order_relaxed);
+    measuredTickMs.store (0, std::memory_order_relaxed);
     programReplies.store (0, std::memory_order_relaxed);
     lastReply.store (-1, std::memory_order_relaxed);
     pingsSent.store (0, std::memory_order_relaxed);
@@ -4461,6 +4464,15 @@ void LumiLink::run()
         }
 
         lastTickMs = elapsedMs;
+        measuredTickMs.store (elapsedMs, std::memory_order_relaxed);
+        rateWindowMs += elapsedMs;
+
+        if (rateWindowMs >= 1000)
+        {
+            const int written = notesWritten.exchange (0, std::memory_order_relaxed);
+            notesPerSecond.store ((written * 1000) / rateWindowMs, std::memory_order_relaxed);
+            rateWindowMs = 0;
+        }
 
         /*
             Idle time, which a held key is not.
@@ -5461,6 +5473,7 @@ void LumiLink::flushColours()
             break;
 
         sentColour[note] = want;
+        notesWritten.fetch_add (1, std::memory_order_relaxed);
         --budget;
     }
 

@@ -943,6 +943,19 @@ public:
     std::atomic<int> programReplies;
     std::atomic<int> lastReply;
     std::atomic<int> pingsSent;
+
+    /*
+        What is actually reaching the keyboard.
+
+        How fast it looks is a guess until the numbers are visible: notes written per
+        second, and how long the worker's tick really takes. The tick asks for 4 ms and on
+        Windows gets about 15.6 unless the timer resolution has been raised, and a note
+        costs up to three messages, so a number here is worth more than an impression.
+    */
+    std::atomic<int> notesWritten;
+    std::atomic<int> notesPerSecond;
+    std::atomic<int> measuredTickMs;
+    int rateWindowMs = 0;
     std::function<void (const unsigned char *, size_t)> packetSink;
     std::atomic<int> sendLow;
     std::atomic<int> sendHigh;
