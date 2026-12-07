@@ -5378,24 +5378,33 @@ void LumiLink::flushColours()
     const bool animating = activeRipples > 0 || activeGlow > 0 || pulseLevel > 0
                         || (wavesRunning() && ! breathingOnly);
     /*
-        How many notes go out this tick.
+        How many notes go out this tick, as a rate rather than a count.
 
-        The ceiling is not the master block - that is on USB and takes far more. It is
-        the relayed block in a chain, which drops writes somewhere above 50 kbit/s. So
-        the allowance follows how many blocks are connected, which the device reports,
-        and a single block is driven harder than a pair.
+        The keyboard, not the plugin, sets the ceiling. A note costs up to three messages,
+        one per colour channel, and measurement on a Piano M puts the limit around a
+        thousand notes a second: below it everything arrives as it is sent, above it the
+        keyboard falls behind and keys light visibly after the hand that played them. A
+        ripple across a full keyboard is what reaches it first.
 
-        Then scaled by how long the tick really took. The worker asks for 4 ms and on
-        Windows gets about 15.6 unless the timer resolution has been raised, so a fixed
-        per-tick allowance quietly sent a quarter of what was intended.
+        So the allowance is a target rate, scaled by however long the tick actually took -
+        which is between eleven and nineteen milliseconds on Windows unless the timer
+        resolution has been raised, and not the four the worker asks for. A per-tick count
+        meant the real rate swung with the tick length and overshot the keyboard by two to
+        one.
+
+        A chain is driven more gently than a single keyboard: in a chain the limit is the
+        relayed block, which has less throughput than the master on USB.
     */
     const int visible = windowHigh.load (std::memory_order_relaxed)
                       - windowLow.load (std::memory_order_relaxed) + 1;
     const int manual = sendRate.load (std::memory_order_relaxed);
-    const int perTick = manual > 0 ? manual * 3 : (visible > 30 ? 3 : 8);
 
-    int budget = animating ? perTick : (keyMessagesThisTick > 0 ? 1 : 2);
-    budget = (budget * tickMs) / 4;
+    /* Notes a second: manual in steps of two hundred, automatic a little under what the
+       keyboard was measured to take. */
+    const int targetRate = manual > 0 ? manual * 200 : (visible > 30 ? 600 : 850);
+    const int idleRate = keyMessagesThisTick > 0 ? 250 : 500;
+
+    int budget = ((animating ? targetRate : idleRate) * tickMs) / 1000;
 
     if (budget < 1)
         budget = 1;
