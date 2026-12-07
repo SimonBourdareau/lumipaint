@@ -150,7 +150,7 @@ const uint32_t kStateMagic   = 0x4c554d31;
     there was no way to tell from the plugin which one was running. The number goes up
     with every change that reaches a keyboard, and comes off once this settles.
 */
-const char * const kPluginVersion = "1.1.0 build 12";
+const char * const kPluginVersion = "1.1.0 build 13";
 
 /*
     A paint gradient, as a handful of colour stops.
@@ -758,7 +758,10 @@ private:
     std::atomic<uint32_t> desiredColour[128];
 
     /* Twelve, so a two-handed chord does not run out of slots. */
-    static const int kMaxRipples = 12;
+    /* Twelve filled as soon as a handful of notes were played quickly. Ripples now retire
+       when they leave the keyboard rather than after a hundred and twenty-eight keys, so
+       twelve would mostly do - twenty costs a few hundred bytes and removes the question. */
+    static const int kMaxRipples = 20;
 
     /* The trigger queue is separate from the ripple slots on purpose. Sharing an index
        between them meant a new note landed on a slot that was still animating and wiped

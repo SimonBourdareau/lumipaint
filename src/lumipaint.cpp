@@ -2358,6 +2358,34 @@ void LumiLink::advanceRipples (int elapsedMs)
         rippleAge[slot] = 0;
     }
 
+    /*
+        How far a ripple can travel before nobody can see it.
+
+        A ripple used to live until it had crossed a hundred and twenty-eight keys, which
+        is the note range rather than the keyboard: a Piano M shows twenty-four, so each
+        ripple held its slot about five times longer than it was visible. Press a dozen
+        notes quickly and every slot belonged to a ripple that had already left the
+        keyboard - and the next note took the oldest, which by then was one still on
+        screen. That one stopped where it was, which is the ripple stuck half way.
+
+        Measured from the keys that can actually show it, so a chain of five gets the
+        whole range and a single keyboard gets its own two octaves.
+    */
+    int lowest = 127;
+    int highest = 0;
+
+    for (int note = 0; note < 128; ++note)
+        if (sendsNote (note))
+        {
+            if (note < lowest)
+                lowest = note;
+
+            if (note > highest)
+                highest = note;
+        }
+
+    const int reach = highest >= lowest ? (highest - lowest) + 1 : 128;
+
     activeRipples = 0;
 
     for (int i = 0; i < kMaxRipples; ++i)
@@ -2369,7 +2397,7 @@ void LumiLink::advanceRipples (int elapsedMs)
            shows however long the tick actually took. */
         rippleAge[i] += (rippleStep[i] * elapsedMs) / 4;
 
-        if (rippleAge[i] > 128 * 16 + rippleTrail16[i])
+        if (rippleAge[i] > reach * 16 + rippleTrail16[i])
             rippleAge[i] = -1;
         else
             ++activeRipples;
