@@ -2329,8 +2329,14 @@ void LumiLink::advanceRipples (int elapsedMs)
 
         ++triggerRead;
 
-        /* Free slot if there is one, otherwise the oldest - a fast passage should
-           show its most recent notes rather than refuse to start new waves. */
+        /*
+            A free slot, then one nobody can see, then the one furthest along.
+
+            Taking the furthest along is visible: its front is three quarters of the way
+            across when it is three quarters through, and it stops dead. A ripple whose
+            front has passed the last key it could light costs nothing to take, so those
+            go first - and with thirty-two slots a passage rarely gets that far.
+        */
         int slot = -1;
 
         for (int i = 0; i < kMaxRipples; ++i)
@@ -2339,6 +2345,10 @@ void LumiLink::advanceRipples (int elapsedMs)
                 slot = i;
                 break;
             }
+
+        for (int i = 0; i < kMaxRipples && slot < 0; ++i)
+            if (rippleAge[i] / 16 > rippleReach)
+                slot = i;
 
         if (slot < 0)
         {
@@ -2396,6 +2406,9 @@ void LumiLink::advanceRipples (int elapsedMs)
         }
 
     const int reach = highest >= lowest ? (highest - lowest) + 1 : 128;
+
+    /* Kept for the slot chooser, which runs before this on the next tick. */
+    rippleReach = reach;
 
     activeRipples = 0;
 

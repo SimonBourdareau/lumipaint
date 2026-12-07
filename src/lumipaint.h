@@ -150,7 +150,7 @@ const uint32_t kStateMagic   = 0x4c554d31;
     there was no way to tell from the plugin which one was running. The number goes up
     with every change that reaches a keyboard, and comes off once this settles.
 */
-const char * const kPluginVersion = "1.1.0 build 14";
+const char * const kPluginVersion = "1.1.0 build 15";
 
 /*
     A paint gradient, as a handful of colour stops.
@@ -758,10 +758,16 @@ private:
     std::atomic<uint32_t> desiredColour[128];
 
     /* Twelve, so a two-handed chord does not run out of slots. */
-    /* Twelve filled as soon as a handful of notes were played quickly. Ripples now retire
-       when they leave the keyboard rather than after a hundred and twenty-eight keys, so
-       twelve would mostly do - twenty costs a few hundred bytes and removes the question. */
-    static const int kMaxRipples = 20;
+    /*
+        Enough that a passage never has to cut one short.
+
+        When they are all busy a new note takes the ripple furthest along - which, now the
+        front moves at the speed it is given, is still on the keys: at three quarters of
+        its journey it is three quarters of the way across, and taking it is visible as a
+        wave that stops. A ripple lives about four hundred milliseconds on two octaves, so
+        thirty-two slots carry about eighty notes a second. Nobody plays that.
+    */
+    static const int kMaxRipples = 32;
 
     /* The trigger queue is separate from the ripple slots on purpose. Sharing an index
        between them meant a new note landed on a slot that was still animating and wiped
@@ -773,6 +779,9 @@ private:
 
     /* Speed and trail are captured per ripple when it starts, so a splash can move and
        fade differently from a note ripple while both are running. */
+    /* How far a ripple can travel before no key can show it. */
+    int rippleReach = 128;
+
     int rippleNote[kMaxRipples];
     int rippleAge[kMaxRipples];
     uint32_t rippleTint[kMaxRipples];
