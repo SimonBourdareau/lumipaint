@@ -61,7 +61,12 @@ int main()
 
     /* 4JI4 is the tail of the one that gave a name; T0OV the tail of the other's serial,
        since it gave none. */
-    if (! ((one == "4JI4" && two == "T0OV") || (one == "T0OV" && two == "4JI4")))
+    /*
+        The order the hardware showed: the keyboard whose name ends T0OV is the left of the
+        pair, and 4JI4 the right. Pinned rather than accepted either way round, since the
+        two being swapped is exactly the fault this checks for.
+    */
+    if (! (one == "T0OV" && two == "4JI4"))
         ok = false;
 
     const auto second = fromHex (kTopologyOnly);

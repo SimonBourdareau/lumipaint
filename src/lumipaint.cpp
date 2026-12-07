@@ -3927,6 +3927,29 @@ void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
                 order = chain;
         }
 
+        /*
+            The links run right to left.
+
+            A link names two units and a port on each, and following them from the end that
+            is never a link's second gives the chain in order - but on a pair of Piano Ms
+            that order came out reversed, the left keyboard wearing the right one's name.
+            Which end the ports count from is ROLI's business and not something to be
+            derived from first principles, so it is taken from the hardware: reversed.
+
+            With three or more this is a guess, and a visible one - the names simply read
+            in the wrong order, which is noticed in a second and costs nothing but the
+            noticing.
+        */
+        {
+            for (size_t front = 0, back = order.size(); front + 1 < back; ++front, --back)
+            {
+                const int swap = order[front];
+
+                order[front] = order[back - 1];
+                order[back - 1] = swap;
+            }
+        }
+
         for (int position = 0; position < kMaxUnits; ++position)
             units[position].index = position < (int) order.size() ? order[position] : -1;
     }
