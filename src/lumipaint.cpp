@@ -3591,10 +3591,28 @@ void LumiLink::setPacketSink (std::function<void (const unsigned char *, size_t)
     that covers a note is the one a packed run for it must be addressed to - a program
     event goes to one unit, unlike a controller message, which every block sees.
 */
+/*
+    A colour as the packed route will actually deliver it.
+
+    Twelve bits is four thousand colours, so what arrives is not quite what was asked for.
+    Comparing the asked-for colour against the delivered one makes every key look changed
+    on every tick - a keyboard sending itself the same colour for ever. The comparison has
+    to be made in the precision the wire carries.
+*/
+static uint32_t roundedToTwelveBits (uint32_t colour)
+{
+    const uint32_t r = ((colour >> 16) & 0xff) >> 4;
+    const uint32_t g = ((colour >> 8) & 0xff) >> 4;
+    const uint32_t b = (colour & 0xff) >> 4;
+
+    return 0xff000000u | ((r * 17u) << 16) | ((g * 17u) << 8) | (b * 17u);
+}
+
 int LumiLink::unitShowing (int note) const
 {
     const int blocks = blockCount.load (std::memory_order_relaxed);
     const int base = windowLow.load (std::memory_order_relaxed);
+    int found = -1;
 
     for (int b = 0; b < blocks && b < 5; ++b)
     {
@@ -3605,13 +3623,29 @@ int LumiLink::unitShowing (int note) const
 
         if (note >= low && note <= low + 23)
         {
-            const std::lock_guard<std::mutex> lock (unitMutex);
-
-            return units[b].index;
+            found = b;
+            break;
         }
     }
 
-    return -1;
+    const std::lock_guard<std::mutex> lock (unitMutex);
+
+    /*
+        One keyboard takes everything.
+
+        Which unit shows a key only matters when there is more than one, and the ranges it
+        rests on come from reports that may not have arrived. With a single keyboard the
+        answer is that keyboard, whatever the ranges say.
+    */
+    if (found < 0)
+    {
+        if (units[0].index >= 0 && (blocks <= 1 || units[1].index < 0))
+            return units[0].index;
+
+        return -1;
+    }
+
+    return units[found].index;
 }
 
 /*
@@ -5587,7 +5621,9 @@ void LumiLink::flushColours()
             continue;
 
 
-        const uint32_t want = desiredColour[note].load (std::memory_order_relaxed);
+        const bool packing = packedColours.load (std::memory_order_relaxed) != 0;
+        const uint32_t asked = desiredColour[note].load (std::memory_order_relaxed);
+        const uint32_t want = packing ? roundedToTwelveBits (asked) : asked;
         const uint32_t have = sentColour[note];
 
         if (want == have)
@@ -5642,7 +5678,7 @@ void LumiLink::flushColours()
            never received. */
         const int before = messagesWritten.load (std::memory_order_relaxed);
 
-        if (packedColours.load (std::memory_order_relaxed) != 0)
+        if (packing)
         {
             /*
                 This key and up to three after it, in one message.
@@ -5660,7 +5696,8 @@ void LumiLink::flushColours()
                 if (next > 127 || ! sendsNote (next))
                     break;
 
-                if (desiredColour[next].load (std::memory_order_relaxed) == sentColour[next])
+                if (roundedToTwelveBits (desiredColour[next].load (std::memory_order_relaxed))
+                     == sentColour[next])
                     break;
 
                 ++run;
@@ -5668,13 +5705,22 @@ void LumiLink::flushColours()
 
             const int took = sendColourRun (note, run);
 
-            if (took < 1)
-                break;
+            /*
+                A run that could not be addressed falls through to the old route rather
+                than stopping the tick.
 
-            notesWritten.fetch_add (took, std::memory_order_relaxed);
-            scanned += took - 1;
-            budget -= messagesWritten.load (std::memory_order_relaxed) - before;
-            continue;
+                A program event goes to one unit, so it needs that unit's index - and
+                until a keyboard has reported where it starts there is no way to know
+                which one shows a key. Returning here and breaking meant one unknown key
+                silenced the whole keyboard.
+            */
+            if (took > 0)
+            {
+                notesWritten.fetch_add (took, std::memory_order_relaxed);
+                scanned += took - 1;
+                budget -= messagesWritten.load (std::memory_order_relaxed) - before;
+                continue;
+            }
         }
 
         if (! writeColour (note, want))

@@ -353,6 +353,44 @@ int main()
             ok = false;
     }
 
+    /*
+        The case that silenced the keyboard: packed switched on before anything is known
+        about which unit shows what. Nothing may be lost - the old route has to carry it.
+    */
+    {
+        LumiPaint blind;
+
+        blind.link.packedColours.store (1, std::memory_order_relaxed);
+
+        std::vector<unsigned char> sent;
+        blind.link.setPacketSink ([&sent] (const unsigned char *data, size_t size)
+        {
+            sent.assign (data, data + size);
+        });
+
+        const int took = blind.link.sendColourRun (60, 4);
+        blind.link.setPacketSink (nullptr);
+
+        std::printf ("with no keyboard known, a packed run takes %d keys and sends %zu bytes\n",
+                     took, sent.size());
+
+        if (took != 0 || ! sent.empty())
+            ok = false;
+
+        /* And with one keyboard announced, it addresses that one whatever the ranges say. */
+        LumiPaint single;
+        const auto topology = fromHex (kTopologyAndNames);
+
+        single.link.readDeviceSysex (topology.data(), topology.size());
+        single.link.packedColours.store (1, std::memory_order_relaxed);
+
+        std::printf ("with one keyboard announced, it addresses unit %d\n",
+                     single.link.unitShowing (60));
+
+        if (single.link.unitShowing (60) < 0)
+            ok = false;
+    }
+
     return ok ? 0 : 1;
 }
 
