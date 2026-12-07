@@ -1381,22 +1381,23 @@ bool KeybedCapture::refreshInternal (LumiLink *link, int anchorNote)
         return false;
 
     /*
-        A resized window invalidates every key position, so stop rather than sample
-        whatever now happens to sit at those coordinates.
+        A resized window moves every key, so the positions are rebuilt from the fractions
+        of the window they were found at.
 
-        Rebuilding the positions from the fractions of the window they were found at was
-        tried, so that a vector interface scaled to another size would keep working. It
-        fires wherever the recorded size and the live rect disagree at all, and if they
-        disagree for some reason other than the user resizing anything, the capture carries
-        on every refresh with geometry that is wrong - a window grab a time, and a colour
-        map that never settles. The fractions are still recorded against each key, for
-        whenever that can be done against a rect known to match.
+        It used to stop and ask for the keyboard to be read again. That is right for a
+        window whose layout changed, and wrong for the common case: a vector interface
+        scaled to another size, where every key is exactly where it was as a proportion.
+        If the guess is wrong the colours will be wrong, and reading the keyboard again
+        fixes it - which is no worse than before, when that was the only option.
     */
     if (r.right - r.left != width || r.bottom - r.top != height)
     {
-        message = "window resized - read the keyboard again";
-        keys.clear();
-        return false;
+        if (! rescaleTo (r.right - r.left, r.bottom - r.top))
+        {
+            message = "window resized - read the keyboard again";
+            keys.clear();
+            return false;
+        }
     }
 
     HDC screenDc = GetDC (nullptr);
