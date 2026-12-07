@@ -117,11 +117,27 @@ public:
 private:
     bool refreshInternal (LumiLink *link, int anchorNote);
 
+    /* Puts the keys back proportionally after the window has been scaled. */
+    bool rescaleTo (int newWidth, int newHeight);
+
+    /*
+        A key's place, kept as a fraction of the window rather than as a pixel.
+
+        A plugin window that is resized moves every key, and a vector interface - Kontakt,
+        Falcon, Decent Sampler - moves them proportionally. Pixels made a resize fatal:
+        the geometry was thrown away and the keyboard had to be read again. Fractions
+        survive it, so the same keys are found at the new size.
+
+        The pixel positions are kept alongside and recomputed whenever the window size
+        changes, since everything that reads them wants pixels.
+    */
     struct Key
     {
         int semitone;
         float x;
         int y;
+        float xFraction;
+        float yFraction;
         uint32_t rgb;
     };
 

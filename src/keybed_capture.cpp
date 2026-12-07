@@ -626,6 +626,57 @@ bool KeybedCapture::grab (size_t)
 
 #endif
 
+/*
+    A key's colour from a small patch rather than from one pixel.
+
+    One pixel is at the mercy of whatever happens to sit on it: the anti-aliased edge of a
+    key line, a hover gradient, a HiDPI scaler's interpolation. The median of a three by
+    three patch ignores all three - a median, not an average, because an average of a key
+    and the black line beside it is a colour that is on neither.
+
+    Each channel takes its own median, which is what makes it robust: a stray dark pixel
+    moves one sample of nine in each channel rather than dragging the result toward it.
+*/
+static uint32_t medianPatch (const std::vector<uint32_t> &pixels, int width, int height,
+                             int x, int y)
+{
+    int reds[9];
+    int greens[9];
+    int blues[9];
+    int found = 0;
+
+    for (int dy = -1; dy <= 1; ++dy)
+    {
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            const int sx = x + dx;
+            const int sy = y + dy;
+
+            if (sx < 0 || sx >= width || sy < 0 || sy >= height)
+                continue;
+
+            const uint32_t p = pixels[(size_t) sy * (size_t) width + (size_t) sx];
+
+            reds[found] = (int) ((p >> 16) & 0xff);
+            greens[found] = (int) ((p >> 8) & 0xff);
+            blues[found] = (int) (p & 0xff);
+            ++found;
+        }
+    }
+
+    if (found == 0)
+        return 0;
+
+    std::sort (reds, reds + found);
+    std::sort (greens, greens + found);
+    std::sort (blues, blues + found);
+
+    const int middle = found / 2;
+
+    return ((uint32_t) reds[middle] << 16) | ((uint32_t) greens[middle] << 8)
+            | (uint32_t) blues[middle];
+}
+
 bool KeybedCapture::detect()
 {
     keys.clear();
@@ -1094,7 +1145,9 @@ bool KeybedCapture::detect()
                         k.semitone = oct * 12 + kWhitePc[step];
                         k.x = whites[i];
                         k.y = yWhite;
-                        k.rgb = pixels[(size_t) yWhite * width + (int) whites[i]] & 0x00ffffffu;
+                        k.rgb = medianPatch (pixels, width, height, (int) whites[i], yWhite);
+                        k.xFraction = width > 0 ? k.x / (float) width : 0.0f;
+                        k.yFraction = height > 0 ? (float) k.y / (float) height : 0.0f;
                         candidate.push_back (k);
                     }
 
@@ -1118,7 +1171,9 @@ bool KeybedCapture::detect()
                         k.semitone = oct * 12 + pc;
                         k.x = bx;
                         k.y = yBlack;
-                        k.rgb = pixels[(size_t) yBlack * width + (int) bx] & 0x00ffffffu;
+                        k.rgb = medianPatch (pixels, width, height, (int) bx, yBlack);
+                        k.xFraction = width > 0 ? k.x / (float) width : 0.0f;
+                        k.yFraction = height > 0 ? (float) k.y / (float) height : 0.0f;
                         candidate.push_back (k);
                     }
 
@@ -1274,6 +1329,38 @@ bool KeybedCapture::refindWindow()
     return false;
 }
 
+/*
+    Move the keys to a window of a different size.
+
+    Each key was recorded as a fraction of the window it was found in, so a window scaled
+    to another size puts them back proportionally. Refused when the shape changed rather
+    than the size - a window stretched in one direction only is not the same layout scaled,
+    and guessing at it would sample the wrong pixels in silence.
+*/
+bool KeybedCapture::rescaleTo (int newWidth, int newHeight)
+{
+    if (keys.empty() || newWidth < 16 || newHeight < 16 || width < 1 || height < 1)
+        return false;
+
+    const float wasAspect = (float) width / (float) height;
+    const float nowAspect = (float) newWidth / (float) newHeight;
+
+    if (wasAspect < nowAspect * 0.9f || wasAspect > nowAspect * 1.1f)
+        return false;
+
+    for (Key &k : keys)
+    {
+        k.x = k.xFraction * (float) newWidth;
+        k.y = (int) (k.yFraction * (float) newHeight);
+    }
+
+    measuredWhiteWidth *= (float) newWidth / (float) width;
+    width = newWidth;
+    height = newHeight;
+
+    return true;
+}
+
 bool KeybedCapture::refreshInternal (LumiLink *link, int anchorNote)
 {
     if (keys.empty() || lastWindow == nullptr)
@@ -1293,13 +1380,24 @@ bool KeybedCapture::refreshInternal (LumiLink *link, int anchorNote)
     if (! GetWindowRect (hwnd, &r))
         return false;
 
-    /* A resized window invalidates every key position, so stop rather than sample
-       whatever now happens to sit at those coordinates. */
+    /*
+        A resized window moves every key, so the positions are rebuilt from the fractions
+        of the window they were found at.
+
+        It used to stop and ask for the keyboard to be read again. That is right for a
+        window whose layout changed, and wrong for the common case: a vector interface
+        scaled to another size, where every key is exactly where it was as a proportion.
+        If the guess is wrong the colours will be wrong, and reading the keyboard again
+        fixes it - which is no worse than before, when that was the only option.
+    */
     if (r.right - r.left != width || r.bottom - r.top != height)
     {
-        message = "window resized - read the keyboard again";
-        keys.clear();
-        return false;
+        if (! rescaleTo (r.right - r.left, r.bottom - r.top))
+        {
+            message = "window resized - read the keyboard again";
+            keys.clear();
+            return false;
+        }
     }
 
     HDC screenDc = GetDC (nullptr);
@@ -1327,7 +1425,7 @@ bool KeybedCapture::refreshInternal (LumiLink *link, int anchorNote)
     ReleaseDC (nullptr, screenDc);
 
     for (Key &k : keys)
-        k.rgb = pixels[(size_t) k.y * width + (int) k.x] & 0x00ffffffu;
+        k.rgb = medianPatch (pixels, width, height, (int) k.x, k.y);
 
     discardPixels();
 
@@ -1358,7 +1456,7 @@ bool KeybedCapture::refreshInternal (LumiLink *link, int anchorNote)
     }
 
     for (Key &k : keys)
-        k.rgb = pixels[(size_t) k.y * width + (int) k.x] & 0x00ffffffu;
+        k.rgb = medianPatch (pixels, width, height, (int) k.x, k.y);
 
     discardPixels();
 
