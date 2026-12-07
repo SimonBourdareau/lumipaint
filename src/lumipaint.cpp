@@ -5378,19 +5378,25 @@ void LumiLink::flushColours()
     const bool animating = activeRipples > 0 || activeGlow > 0 || pulseLevel > 0
                         || (wavesRunning() && ! breathingOnly);
     /*
-        How many notes go out this tick, as a rate rather than a count.
+        How much goes out this tick, counted in messages rather than in notes.
 
-        The keyboard, not the plugin, sets the ceiling. A note costs up to three messages,
-        one per colour channel, and measurement on a Piano M puts the limit around a
-        thousand notes a second: below it everything arrives as it is sent, above it the
-        keyboard falls behind and keys light visibly after the hand that played them. A
-        ripple across a full keyboard is what reaches it first.
+        The keyboard, not the plugin, sets the ceiling, and what it counts is messages. A
+        note costs one, two or three of them - only the colour channels that changed are
+        sent - so the same number of notes is cheap for one pattern and dear for another.
+        Measured on a Piano M: waves and a single ripple cost about one and a quarter
+        messages a note, aurora and ember nearly two, a splash of ripples two and a half.
+        Budgeting by notes let the dense patterns send twice the traffic of the sparse
+        ones, and it was the dense one, at two thousand messages a second, that went
+        laggy: keys lighting after the hand that played them while the editor stayed
+        smooth.
 
-        So the allowance is a target rate, scaled by however long the tick actually took -
-        which is between eleven and nineteen milliseconds on Windows unless the timer
-        resolution has been raised, and not the four the worker asks for. A per-tick count
-        meant the real rate swung with the tick length and overshot the keyboard by two to
-        one.
+        So the allowance is a target in messages a second, scaled by however long the tick
+        actually took - eleven to nineteen milliseconds on Windows unless the timer
+        resolution has been raised, not the four the worker asks for. A per-tick count
+        meant the real rate swung with the tick length and overshot by two to one.
+
+        Counting messages also balances itself: a pattern that changes one channel a key
+        gets more keys for the same traffic than one that changes all three.
 
         A chain is driven more gently than a single keyboard: in a chain the limit is the
         relayed block, which has less throughput than the master on USB.
@@ -5399,10 +5405,10 @@ void LumiLink::flushColours()
                       - windowLow.load (std::memory_order_relaxed) + 1;
     const int manual = sendRate.load (std::memory_order_relaxed);
 
-    /* Notes a second: manual in steps of two hundred, automatic a little under what the
-       keyboard was measured to take. */
-    const int targetRate = manual > 0 ? manual * 200 : (visible > 30 ? 600 : 850);
-    const int idleRate = keyMessagesThisTick > 0 ? 250 : 500;
+    /* Messages a second: manual in steps of four hundred, automatic a little under the
+       two thousand at which the keyboard was seen to fall behind. */
+    const int targetRate = manual > 0 ? manual * 400 : (visible > 30 ? 1100 : 1600);
+    const int idleRate = keyMessagesThisTick > 0 ? 400 : 800;
 
     int budget = ((animating ? targetRate : idleRate) * tickMs) / 1000;
 
@@ -5488,12 +5494,16 @@ void LumiLink::flushColours()
         /* Recorded only if it actually went. A failed write leaves the note dirty, so
            the next tick tries again rather than the cache claiming a colour the device
            never received. */
+        const int before = messagesWritten.load (std::memory_order_relaxed);
+
         if (! writeColour (note, want))
             break;
 
         sentColour[note] = want;
         notesWritten.fetch_add (1, std::memory_order_relaxed);
-        --budget;
+
+        /* What that note actually cost: one, two or three messages. */
+        budget -= messagesWritten.load (std::memory_order_relaxed) - before;
     }
 
     dirtyCursor = (dirtyCursor + scanned) & 127;
