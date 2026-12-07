@@ -150,7 +150,7 @@ const uint32_t kStateMagic   = 0x4c554d31;
     there was no way to tell from the plugin which one was running. The number goes up
     with every change that reaches a keyboard, and comes off once this settles.
 */
-const char * const kPluginVersion = "1.1.0 build 17";
+const char * const kPluginVersion = "1.1.0 build 18";
 
 /*
     A paint gradient, as a handful of colour stops.
@@ -759,15 +759,18 @@ private:
 
     /* Twelve, so a two-handed chord does not run out of slots. */
     /*
-        Enough that a passage never has to cut one short.
+        As many as the wire can actually paint.
 
-        When they are all busy a new note takes the ripple furthest along - which, now the
-        front moves at the speed it is given, is still on the keys: at three quarters of
-        its journey it is three quarters of the way across, and taking it is visible as a
-        wave that stops. A ripple lives about four hundred milliseconds on two octaves, so
-        thirty-two slots carry about eighty notes a second. Nobody plays that.
+        Thirty-two were tried, on the reasoning that a slot taken from a visible ripple
+        shows as a wave stopping. It does - but the wire repaints about five keys a tick,
+        and one ripple's front and trail already claim one or two of those, so a dozen
+        live waves saturate it and everything else waits behind them: screensavers went
+        sluggish along with the ripples.
+
+        Twelve is the number that was there before and it is close to right. A ripple cut
+        short is a smaller fault than every colour on the keyboard arriving late.
     */
-    static const int kMaxRipples = 32;
+    static const int kMaxRipples = 12;
 
     /* The trigger queue is separate from the ripple slots on purpose. Sharing an index
        between them meant a new note landed on a slot that was still animating and wiped
