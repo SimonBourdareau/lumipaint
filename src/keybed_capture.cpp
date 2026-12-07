@@ -372,7 +372,13 @@ bool KeybedCapture::grab (size_t index)
     HBITMAP bmp = CreateCompatibleBitmap (screenDc, width, height);
     HGDIOBJ previous = SelectObject (memDc, bmp);
 
-    PrintWindow (hwnd, memDc, 2);
+    /*
+        PrintWindow asks the window to paint itself, which is why an obscured window, or
+        one on another monitor, reads correctly. A minimised window has no surface to
+        paint into and returns a blank, so a refusal is reported rather than read as a
+        keyboard that has gone black.
+    */
+    const BOOL drew = PrintWindow (hwnd, memDc, 2);
 
     pixels.assign ((size_t) width * height, 0);
 
@@ -390,6 +396,13 @@ bool KeybedCapture::grab (size_t index)
     DeleteObject (bmp);
     DeleteDC (memDc);
     ReleaseDC (nullptr, screenDc);
+
+    if (! drew)
+    {
+        discardPixels();
+        message = IsIconic (hwnd) ? "window is minimised" : "window would not draw";
+        return false;
+    }
 
     luma.assign (pixels.size(), 0);
     size_t nonBlack = 0;
@@ -1375,6 +1388,21 @@ bool KeybedCapture::refreshInternal (LumiLink *link, int anchorNote)
         return false;
     }
 
+    /*
+        A minimised window has nothing to draw.
+
+        PrintWindow asks the window to paint itself, which is why one that is obscured or
+        on another monitor reads correctly. Minimised, it has no surface to paint into and
+        hands back a blank - which would be read as a keyboard gone black. Leaving the
+        colours alone is right: they are still what that plugin last showed, and they are
+        there again the moment it is restored.
+    */
+    if (IsIconic (hwnd))
+    {
+        message = "window minimised - keeping the last colours";
+        return false;
+    }
+
     RECT r;
 
     if (! GetWindowRect (hwnd, &r))
@@ -1405,7 +1433,7 @@ bool KeybedCapture::refreshInternal (LumiLink *link, int anchorNote)
     HBITMAP bmp = CreateCompatibleBitmap (screenDc, width, height);
     HGDIOBJ previous = SelectObject (memDc, bmp);
 
-    PrintWindow (hwnd, memDc, 2);
+    const BOOL drew = PrintWindow (hwnd, memDc, 2);
 
     pixels.assign ((size_t) width * height, 0);
 
@@ -1423,6 +1451,14 @@ bool KeybedCapture::refreshInternal (LumiLink *link, int anchorNote)
     DeleteObject (bmp);
     DeleteDC (memDc);
     ReleaseDC (nullptr, screenDc);
+
+    if (! drew)
+    {
+        /* Refused to paint: the same case as minimised, and the same answer. */
+        discardPixels();
+        message = "window would not draw - keeping the last colours";
+        return false;
+    }
 
     for (Key &k : keys)
         k.rgb = medianPatch (pixels, width, height, (int) k.x, k.y);
