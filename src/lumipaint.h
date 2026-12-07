@@ -231,6 +231,11 @@ public:
     void setOctave (int octave);
     void applyMirroredConfig (int item, int value);
     void setClusterWidth (int blocks);
+
+    /* The range of notes actually sent to the keyboard: what it can show, or the whole
+       128 when nothing has reported yet. */
+    int sendRangeLow() const { return sendLow.load (std::memory_order_relaxed); }
+    int sendRangeHigh() const { return sendHigh.load (std::memory_order_relaxed); }
     void setWindowBase (int note);
     int getWindowLow() const;
     int getWindowHigh() const;
@@ -954,6 +959,9 @@ public:
     */
     std::atomic<int> messagesWritten;
     std::atomic<int> messagesPerSecond;
+    /* Whether a keyboard has said where it starts. Until it has, every note is sent. */
+    std::atomic<int> baseReported;
+
     std::atomic<int> notesWritten;
     std::atomic<int> notesPerSecond;
     std::atomic<int> measuredTickMs;

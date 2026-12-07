@@ -197,6 +197,43 @@ int main()
             ok = false;
     }
 
+    /*
+        The send range: what the keyboard can show, and never nothing.
+    */
+    {
+        LumiLink &link = plugin.link;
+
+        link.setClusterWidth (1);
+        link.setWindowBase (60);
+
+        const int low = link.sendRangeLow();
+        const int high = link.sendRangeHigh();
+
+        std::printf ("one keyboard from note 60 sends notes %d to %d\n", low, high);
+
+        if (low != 60 || high != 83)
+            ok = false;
+
+        link.setClusterWidth (2);
+
+        std::printf ("two keyboards send notes %d to %d\n",
+                     link.sendRangeLow(), link.sendRangeHigh());
+
+        if (link.sendRangeHigh() - link.sendRangeLow() + 1 != 48)
+            ok = false;
+
+        /* And a keyboard that has said nothing yet gets everything. */
+        LumiPaint fresh;
+
+        fresh.link.setClusterWidth (1);
+
+        std::printf ("before a keyboard reports, it sends %d to %d\n",
+                     fresh.link.sendRangeLow(), fresh.link.sendRangeHigh());
+
+        if (fresh.link.sendRangeLow() != 0 || fresh.link.sendRangeHigh() != 127)
+            ok = false;
+    }
+
     return ok ? 0 : 1;
 }
 

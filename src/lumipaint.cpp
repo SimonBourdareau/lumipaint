@@ -283,6 +283,7 @@ LumiLink::LumiLink()
     notesWritten.store (0, std::memory_order_relaxed);
     notesPerSecond.store (0, std::memory_order_relaxed);
     measuredTickMs.store (0, std::memory_order_relaxed);
+    baseReported.store (0, std::memory_order_relaxed);
     programReplies.store (0, std::memory_order_relaxed);
     lastReply.store (-1, std::memory_order_relaxed);
     pingsSent.store (0, std::memory_order_relaxed);
@@ -3887,6 +3888,9 @@ void LumiLink::setWindowBase (int note)
     if (note < 0 || note > 127)
         return;
 
+    /* The keyboard has said where it starts, so the range may be trusted from here. */
+    baseReported.store (1, std::memory_order_relaxed);
+
     const int span = windowHigh.load (std::memory_order_relaxed)
                    - windowLow.load (std::memory_order_relaxed);
 
@@ -3940,9 +3944,16 @@ void LumiLink::recomputeSendRange()
 {
     int blocks = blockCount.load (std::memory_order_relaxed);
 
-    if (blocks < 1)
+    /*
+        Nothing heard from the keyboard: send everything rather than nothing.
+
+        The range is only as good as what the blocks have reported, and before the first
+        report the base note is a default rather than a fact. Narrowing on a default is
+        how a keyboard goes dark - it shows two octaves somewhere the plugin has not been
+        told about, and every colour for them is skipped as out of range.
+    */
+    if (blocks < 1 || baseReported.load (std::memory_order_relaxed) == 0)
     {
-        /* Nothing known yet: send everything rather than nothing. */
         sendLow.store (0, std::memory_order_relaxed);
         sendHigh.store (127, std::memory_order_relaxed);
         return;
@@ -3971,8 +3982,20 @@ void LumiLink::recomputeSendRange()
             hi = low + 23;
     }
 
-    sendLow.store (lo < 0 ? 0 : lo, std::memory_order_relaxed);
-    sendHigh.store (hi > 127 ? 127 : hi, std::memory_order_relaxed);
+    const int newLow = lo < 0 ? 0 : lo;
+    const int newHigh = hi > 127 ? 127 : hi;
+
+    const int wasLow = sendLow.exchange (newLow, std::memory_order_relaxed);
+    const int wasHigh = sendHigh.exchange (newHigh, std::memory_order_relaxed);
+
+    /*
+        A window that moved leaves keys behind it holding whatever they were last sent,
+        and keys in front of it that were skipped while they were outside. Forgetting what
+        the device is believed to be showing makes the next passes send the lot again,
+        which is the only way a key that was never sent can arrive.
+    */
+    if (newLow != wasLow || newHigh != wasHigh)
+        invalidateCache();
 }
 
 bool LumiLink::isVisible (int note) const
@@ -5425,21 +5448,27 @@ void LumiLink::flushColours()
         ++scanned;
 
         /*
-            No filtering by range at all. Every note that changed is sent.
+            Keys the keyboard cannot show are not sent.
 
-            Four versions of a window were tried here and every one of them could black
-            out a block, because they all rest on the plugin knowing where each block
-            sits - and it cannot. Only the master has a route back to the host; a
-            chained block has no way to say where it has been moved to. Filtering on a
-            position that is unknowable in principle is guessing, and the penalty for
-            guessing wrong is a dead keyboard.
+            A ripple travels the whole of the note range, so on a keyboard showing two
+            octaves most of what it paints falls on keys that do not exist. That traffic
+            is what pushed the dense patterns past what the keyboard can take.
 
-            The traffic argument that justified the window has also gone. A colour is
-            now up to three self-describing messages instead of four, only the
-            components that changed are sent, and changes too small to see are skipped
-            - about five times less traffic than when the window was introduced. The
-            whole 128 costs less today than 48 did then.
+            Four earlier versions of this window could black out a block, and the reason
+            is worth keeping in mind: they filtered on where the plugin guessed a block
+            sat. This filters on a range built from what the blocks themselves report,
+            and when nothing has reported the range is the whole 128 - unknown means
+            send everything, never send nothing.
+
+            A skipped note is left dirty rather than marked sent, so it goes out the
+            moment the window moves over it.
         */
+        const int lowEdge = sendLow.load (std::memory_order_relaxed);
+        const int highEdge = sendHigh.load (std::memory_order_relaxed);
+
+        if (note < lowEdge || note > highEdge)
+            continue;
+
 
         const uint32_t want = desiredColour[note].load (std::memory_order_relaxed);
         const uint32_t have = sentColour[note];
