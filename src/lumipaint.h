@@ -952,6 +952,8 @@ public:
         Windows gets about 15.6 unless the timer resolution has been raised, and a note
         costs up to three messages, so a number here is worth more than an impression.
     */
+    std::atomic<int> messagesWritten;
+    std::atomic<int> messagesPerSecond;
     std::atomic<int> notesWritten;
     std::atomic<int> notesPerSecond;
     std::atomic<int> measuredTickMs;

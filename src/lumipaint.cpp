@@ -278,6 +278,8 @@ LumiLink::LumiLink()
     : backend (new Backend()), selectionChanged (false), refreshCountdown (0),
       running (false), connected (false), externalInput (false)
 {
+    messagesWritten.store (0, std::memory_order_relaxed);
+    messagesPerSecond.store (0, std::memory_order_relaxed);
     notesWritten.store (0, std::memory_order_relaxed);
     notesPerSecond.store (0, std::memory_order_relaxed);
     measuredTickMs.store (0, std::memory_order_relaxed);
@@ -4470,7 +4472,9 @@ void LumiLink::run()
         if (rateWindowMs >= 1000)
         {
             const int written = notesWritten.exchange (0, std::memory_order_relaxed);
+            const int sent = messagesWritten.exchange (0, std::memory_order_relaxed);
             notesPerSecond.store ((written * 1000) / rateWindowMs, std::memory_order_relaxed);
+            messagesPerSecond.store ((sent * 1000) / rateWindowMs, std::memory_order_relaxed);
             rateWindowMs = 0;
         }
 
@@ -5307,6 +5311,12 @@ bool LumiLink::writeColour (int note, uint32_t rgb)
         message[0] = (unsigned char) (0xa0 | channel[i]);
         message[1] = (unsigned char) note;
         message[2] = (unsigned char) want[i];
+
+        /* Counted here rather than per note: a key whose three colour channels all
+           change costs three messages, and a key whose red alone moves costs one. The
+           difference between a pattern that is comfortable and one that is not turned
+           out to live in that gap. */
+        messagesWritten.fetch_add (1, std::memory_order_relaxed);
 
         if (! sendRaw (message, 3))
             return false;
