@@ -1041,7 +1041,18 @@ void LumiLink::overlayRipples()
             if (distance < 0)
                 distance = -distance;
 
-            const int front = rippleAge[i] * rippleStep[i] / 16;
+            /*
+                The age is already in sixteenths of a key - it advances by the speed on
+                every tick - so the front is the age, not the age times the speed again.
+
+                Multiplied twice, the drawn front ran four times ahead of the bookkeeping
+                at the default speed: a ripple crossed the keys in a quarter of the time
+                it was given, then held its slot while invisible. A handful of quick notes
+                filled every slot with ripples nobody could see, and the next note took
+                the oldest - which by then was one still on screen. That is the ripple
+                that stopped half way.
+            */
+            const int front = rippleAge[i] / 16;
             const int behind = front - distance;
 
             if (behind < 0 || behind * 16 > rippleTrail16[i])
