@@ -283,6 +283,8 @@ LumiLink::LumiLink()
     notesWritten.store (0, std::memory_order_relaxed);
     notesPerSecond.store (0, std::memory_order_relaxed);
     measuredTickMs.store (0, std::memory_order_relaxed);
+    sendMask[0].store (~(uint64_t) 0, std::memory_order_relaxed);
+    sendMask[1].store (~(uint64_t) 0, std::memory_order_relaxed);
     baseReported.store (0, std::memory_order_relaxed);
     programReplies.store (0, std::memory_order_relaxed);
     lastReply.store (-1, std::memory_order_relaxed);
@@ -3954,6 +3956,8 @@ void LumiLink::recomputeSendRange()
     */
     if (blocks < 1 || baseReported.load (std::memory_order_relaxed) == 0)
     {
+        sendMask[0].store (~(uint64_t) 0, std::memory_order_relaxed);
+        sendMask[1].store (~(uint64_t) 0, std::memory_order_relaxed);
         sendLow.store (0, std::memory_order_relaxed);
         sendHigh.store (127, std::memory_order_relaxed);
         return;
@@ -3965,6 +3969,7 @@ void LumiLink::recomputeSendRange()
     const int base = windowLow.load (std::memory_order_relaxed);
     int lo = 127;
     int hi = 0;
+    uint64_t mask[2] = { 0, 0 };
 
     for (int b = 0; b < blocks; ++b)
     {
@@ -3975,12 +3980,27 @@ void LumiLink::recomputeSendRange()
         if (low < 0)
             low = base + b * 24;
 
+        /*
+            Each keyboard's own two octaves, kept separately rather than merged into one
+            span from the lowest to the highest.
+
+            Two keyboards need not be next to each other in notes: one at the bottom of
+            the range and one at the top would, as a single span, have the plugin painting
+            every key in between - keys no keyboard has.
+        */
+        for (int note = low; note <= low + 23; ++note)
+            if (note >= 0 && note < 128)
+                mask[note >> 6] |= (uint64_t) 1 << (note & 63);
+
         if (low < lo)
             lo = low;
 
         if (low + 23 > hi)
             hi = low + 23;
     }
+
+    sendMask[0].store (mask[0], std::memory_order_relaxed);
+    sendMask[1].store (mask[1], std::memory_order_relaxed);
 
     const int newLow = lo < 0 ? 0 : lo;
     const int newHigh = hi > 127 ? 127 : hi;
@@ -5463,10 +5483,8 @@ void LumiLink::flushColours()
             A skipped note is left dirty rather than marked sent, so it goes out the
             moment the window moves over it.
         */
-        const int lowEdge = sendLow.load (std::memory_order_relaxed);
-        const int highEdge = sendHigh.load (std::memory_order_relaxed);
-
-        if (note < lowEdge || note > highEdge)
+        if ((sendMask[note >> 6].load (std::memory_order_relaxed)
+                & ((uint64_t) 1 << (note & 63))) == 0)
             continue;
 
 

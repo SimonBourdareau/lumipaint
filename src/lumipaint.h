@@ -236,6 +236,14 @@ public:
        128 when nothing has reported yet. */
     int sendRangeLow() const { return sendLow.load (std::memory_order_relaxed); }
     int sendRangeHigh() const { return sendHigh.load (std::memory_order_relaxed); }
+
+    /* Whether a note falls on a key some keyboard is showing. */
+    bool sendsNote (int note) const
+    {
+        return note >= 0 && note < 128
+                && (sendMask[note >> 6].load (std::memory_order_relaxed)
+                     & ((uint64_t) 1 << (note & 63))) != 0;
+    }
     void setWindowBase (int note);
     int getWindowLow() const;
     int getWindowHigh() const;
@@ -959,6 +967,10 @@ public:
     */
     std::atomic<int> messagesWritten;
     std::atomic<int> messagesPerSecond;
+    /* Which notes any keyboard can show, a bit each. Two keyboards are two ranges, not
+       one span from the lowest to the highest. */
+    std::atomic<uint64_t> sendMask[2];
+
     /* Whether a keyboard has said where it starts. Until it has, every note is sent. */
     std::atomic<int> baseReported;
 

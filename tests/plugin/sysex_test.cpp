@@ -222,6 +222,25 @@ int main()
         if (link.sendRangeHigh() - link.sendRangeLow() + 1 != 48)
             ok = false;
 
+        /*
+            Two keyboards that are not next to each other in notes: each shows its own two
+            octaves and the gap between them belongs to neither.
+        */
+        link.setClusterWidth (2);
+        link.setBlockRange (0, 36);
+        link.setBlockRange (1, 96);
+
+        const bool lowKey = link.sendsNote (40);
+        const bool gapKey = link.sendsNote (70);
+        const bool highKey = link.sendsNote (100);
+
+        std::printf ("keyboards at 36 and 96: note 40 %s, note 70 %s, note 100 %s\n",
+                     lowKey ? "sent" : "skipped", gapKey ? "sent" : "skipped",
+                     highKey ? "sent" : "skipped");
+
+        if (! lowKey || gapKey || ! highKey)
+            ok = false;
+
         /* And a keyboard that has said nothing yet gets everything. */
         LumiPaint fresh;
 
