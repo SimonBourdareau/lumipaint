@@ -150,7 +150,7 @@ const uint32_t kStateMagic   = 0x4c554d31;
     there was no way to tell from the plugin which one was running. The number goes up
     with every change that reaches a keyboard, and comes off once this settles.
 */
-const char * const kPluginVersion = "1.1.0 build 8";
+const char * const kPluginVersion = "1.1.0 build 9";
 
 /*
     A paint gradient, as a handful of colour stops.
@@ -982,17 +982,6 @@ public:
     /* Which notes any keyboard can show, a bit each. Two keyboards are two ranges, not
        one span from the lowest to the highest. */
     std::atomic<uint64_t> sendMask[2];
-
-    /*
-        Whether colours go as packed runs rather than as one message a channel.
-
-        A switch rather than a replacement while both routes exist: the same ripple can be
-        run each way on the same keyboard and the difference read off the counters.
-    */
-    std::atomic<int> packedColours;
-
-    /* Sends up to four consecutive keys in one program event. Returns how many it took. */
-    int sendColourRun (int firstNote, int count);
 
     /* Whether a keyboard has said where it starts. Until it has, every note is sent. */
     std::atomic<int> baseReported;

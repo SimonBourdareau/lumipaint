@@ -288,7 +288,6 @@ LumiLink::LumiLink()
     sendMask[0].store (~(uint64_t) 0, std::memory_order_relaxed);
     sendMask[1].store (~(uint64_t) 0, std::memory_order_relaxed);
     baseReported.store (0, std::memory_order_relaxed);
-    packedColours.store (0, std::memory_order_relaxed);
     programReplies.store (0, std::memory_order_relaxed);
     lastReply.store (-1, std::memory_order_relaxed);
     pingsSent.store (0, std::memory_order_relaxed);
@@ -3593,22 +3592,6 @@ void LumiLink::setPacketSink (std::function<void (const unsigned char *, size_t)
     that covers a note is the one a packed run for it must be addressed to - a program
     event goes to one unit, unlike a controller message, which every block sees.
 */
-/*
-    A colour as the packed route will actually deliver it.
-
-    Twelve bits is four thousand colours, so what arrives is not quite what was asked for.
-    Comparing the asked-for colour against the delivered one makes every key look changed
-    on every tick - a keyboard sending itself the same colour for ever. The comparison has
-    to be made in the precision the wire carries.
-*/
-static uint32_t roundedToTwelveBits (uint32_t colour)
-{
-    const uint32_t r = ((colour >> 16) & 0xff) >> 4;
-    const uint32_t g = ((colour >> 8) & 0xff) >> 4;
-    const uint32_t b = (colour & 0xff) >> 4;
-
-    return 0xff000000u | ((r * 17u) << 16) | ((g * 17u) << 8) | (b * 17u);
-}
 
 int LumiLink::unitShowing (int note) const
 {
@@ -3650,53 +3633,6 @@ int LumiLink::unitShowing (int note) const
     return units[found].index;
 }
 
-/*
-    Up to four consecutive keys in one message, twelve bits of colour each.
-
-    Twelve bits is four thousand colours against two million, which costs nothing on a
-    ripple or a wave and saves three quarters of the bytes. The cache records what was
-    actually sent - the rounded colour, not the one asked for - so a key is not resent
-    every tick because the twelve-bit version differs from the twenty-four bit one.
-*/
-int LumiLink::sendColourRun (int firstNote, int count)
-{
-    if (count < 1)
-        return 0;
-
-    if (count > 4)
-        count = 4;
-
-    const int unit = unitShowing (firstNote);
-
-    if (unit < 0)
-        return 0;
-
-    uint32_t packed[4] = { 0, 0, 0, 0 };
-    uint32_t rounded[4] = { 0, 0, 0, 0 };
-
-    for (int i = 0; i < count; ++i)
-    {
-        const uint32_t want = desiredColour[firstNote + i].load (std::memory_order_relaxed);
-
-        const uint32_t r = ((want >> 16) & 0xff) >> 4;
-        const uint32_t g = ((want >> 8) & 0xff) >> 4;
-        const uint32_t b = (want & 0xff) >> 4;
-
-        packed[i] = (r << 8) | (g << 4) | b;
-        rounded[i] = 0xff000000u | ((r * 17u) << 16) | ((g * 17u) << 8) | (b * 17u);
-    }
-
-    const int header = (0x4C54 << 16) | ((firstNote & 0xff) << 8) | count;
-    const int second = (int) ((packed[0] << 12) | packed[1]);
-    const int third = (int) ((packed[2] << 12) | packed[3]);
-
-    sendProgramEvent (unit, header, second, third);
-
-    for (int i = 0; i < count; ++i)
-        sentColour[firstNote + i] = rounded[i];
-
-    return count;
-}
 
 void LumiLink::pingPrograms()
 {
@@ -5630,9 +5566,7 @@ void LumiLink::flushColours()
             continue;
 
 
-        const bool packing = packedColours.load (std::memory_order_relaxed) != 0;
-        const uint32_t asked = desiredColour[note].load (std::memory_order_relaxed);
-        const uint32_t want = packing ? roundedToTwelveBits (asked) : asked;
+        const uint32_t want = desiredColour[note].load (std::memory_order_relaxed);
         const uint32_t have = sentColour[note];
 
         if (want == have)
@@ -5686,58 +5620,6 @@ void LumiLink::flushColours()
            the next tick tries again rather than the cache claiming a colour the device
            never received. */
         const int before = bytesWritten.load (std::memory_order_relaxed);
-
-        if (packing)
-        {
-            /*
-                This key and up to three after it, in one message.
-
-                Only keys that are also dirty and also shown join the run - a run that
-                reached over a key nobody asked to change would send a colour that is
-                merely the one it already had, which is traffic for nothing.
-            */
-            int run = 1;
-
-            while (run < 4)
-            {
-                const int next = note + run;
-
-                if (next > 127 || ! sendsNote (next))
-                    break;
-
-                if (roundedToTwelveBits (desiredColour[next].load (std::memory_order_relaxed))
-                     == sentColour[next])
-                    break;
-
-                ++run;
-            }
-
-            /*
-                Under three keys the old route is cheaper.
-
-                A packed packet is twenty-three bytes whatever is in it; three keys the old
-                way are twenty-seven and two are eighteen. A run of one or two costs more
-                packed than plain, so it goes plain.
-            */
-            const int took = run >= 3 ? sendColourRun (note, run) : 0;
-
-            /*
-                A run that could not be addressed falls through to the old route rather
-                than stopping the tick.
-
-                A program event goes to one unit, so it needs that unit's index - and
-                until a keyboard has reported where it starts there is no way to know
-                which one shows a key. Returning here and breaking meant one unknown key
-                silenced the whole keyboard.
-            */
-            if (took > 0)
-            {
-                notesWritten.fetch_add (took, std::memory_order_relaxed);
-                scanned += took - 1;
-                budget -= bytesWritten.load (std::memory_order_relaxed) - before;
-                continue;
-            }
-        }
 
         if (! writeColour (note, want))
             break;

@@ -653,20 +653,6 @@ private:
                              (owner->link.messagesPerSecond.load (std::memory_order_relaxed) * 30) / 1000,
                              owner->link.measuredTickMs.load (std::memory_order_relaxed));
 
-        {
-            bool packed = owner->link.packedColours.load (std::memory_order_relaxed) != 0;
-
-            if (ImGui::Checkbox ("packed", &packed))
-                owner->link.packedColours.store (packed ? 1 : 0, std::memory_order_relaxed);
-
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip ("Four keys in one message at twelve bits of colour,\n"
-                                   "instead of one message per colour channel.\n"
-                                   "Four thousand colours rather than two million.");
-
-            ImGui::SameLine();
-        }
-
         if (ImGui::SmallButton ("ping programs"))
             owner->link.pingPrograms();
 

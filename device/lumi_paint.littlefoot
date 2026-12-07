@@ -250,20 +250,6 @@ const int kRangeTag = 0x4C50;
 const int kHostPing = 0x4C51;
 const int kHostPong = 0x4C52;
 
-/*
-    Four keys in one message, at four bits a colour channel.
-
-    The wire to a keyboard carries about eleven hundred three-byte MIDI messages a second,
-    which is serial MIDI's thirty-one kilobits. A colour costs up to three of those, so a
-    pattern across the keybed runs out of wire before it runs out of anything else.
-
-    One program event carries three thirty-two bit values and arrives as a single message
-    however much is in it. Four consecutive keys fit, at twelve bits of colour each: a
-    quarter of the bytes and a twelfth of the messages. Four thousand colours rather than
-    two million, which no ripple or wave has ever needed - keys that must show an exact
-    colour still arrive the old way, one channel at a time.
-*/
-const int kColourRun = 0x4C54;
 
 const int kReportStatus = 0xA0;
 const int kSlotWidth    = 100;
@@ -454,22 +440,6 @@ void reportRange() {
 /* A neighbour's range, relayed on to the host. Ignored unless this is the block that
    can reach it, so the message going to every block in the cluster is harmless. */
 void handleMessage(int data1, int data2, int data3) {
-    /*
-        A run of keys from the host: the first key and how many in the low half of the
-        first value, then four colours packed twelve bits each across the other two.
-    */
-    if ((data1 >> 16) == kColourRun) {
-        int base = (data1 >> 8) & 0xFF;
-        int count = data1 & 0xFF;
-
-        if (count > 0) { setPacked(base, (data2 >> 12) & 0xFFF); }
-        if (count > 1) { setPacked(base + 1, data2 & 0xFFF); }
-        if (count > 2) { setPacked(base + 2, (data3 >> 12) & 0xFFF); }
-        if (count > 3) { setPacked(base + 3, data3 & 0xFFF); }
-
-        return;
-    }
-
     if (data1 == kHostPing) {
         /* What came, who answered, and where this block sits - enough to tell which
            keyboard replied and that the numbers survived the trip. */
@@ -722,23 +692,6 @@ void setOctaveFromHost(int o) {
     lastOctaveSeen = o;
     watchedLast[3] = o;
     setLocalConfig(ConfigId_octave, o);
-}
-
-/*
-    One note's colour from twelve bits, four to a channel.
-
-    Each nibble is multiplied by seventeen rather than shifted, so fifteen becomes two
-    hundred and fifty-five and white is white: a shift alone leaves the top value at two
-    hundred and forty and everything bright reads slightly grey.
-*/
-void setPacked(int note, int packed) {
-    if (note < 0 || note > 127) { return; }
-
-    int r = ((packed >> 8) & 0xF) * 17;
-    int g = ((packed >> 4) & 0xF) * 17;
-    int b = (packed & 0xF) * 17;
-
-    noteColour[note] = 0xFF000000 | (r << 16) | (g << 8) | b;
 }
 
 /* One colour component of one note, from a self-describing message. */
