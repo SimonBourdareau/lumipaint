@@ -143,7 +143,14 @@ const uint32_t kStateMagic   = 0x4c554d31;
     itself. The descriptor said 0.1.0 while the first release was tagged v1.0.0, which is
     exactly the kind of small lie that wastes someone's afternoon.
 */
-const char * const kPluginVersion = "1.1.0";
+/*
+    The version, with a build number behind it while the device traffic is being worked on.
+
+    Two builds of the same version have behaved differently on the same keyboard, and
+    there was no way to tell from the plugin which one was running. The number goes up
+    with every change that reaches a keyboard, and comes off once this settles.
+*/
+const char * const kPluginVersion = "1.1.0 build 4";
 
 /*
     A paint gradient, as a handful of colour stops.
@@ -978,6 +985,7 @@ public:
     std::atomic<int> notesPerSecond;
     std::atomic<int> measuredTickMs;
     int rateWindowMs = 0;
+    int messagesAtTickStart = 0;
     std::function<void (const unsigned char *, size_t)> packetSink;
     std::atomic<int> sendLow;
     std::atomic<int> sendHigh;

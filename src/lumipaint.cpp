@@ -4510,6 +4510,7 @@ void LumiLink::run()
 
         lastTickMs = elapsedMs;
         measuredTickMs.store (elapsedMs, std::memory_order_relaxed);
+        messagesAtTickStart = messagesWritten.load (std::memory_order_relaxed);
         rateWindowMs += elapsedMs;
 
         if (rateWindowMs >= 1000)
@@ -5055,6 +5056,13 @@ bool LumiLink::sendRaw (unsigned char *bytes, size_t length)
     try
     {
         backend->out->sendMessage (bytes, length);
+
+        /*
+            Counted here, where everything passes: colours, notes played, the pedal,
+            configuration writes, the lit-key bits. The keyboard counts them all the same
+            and the allowance has to as well.
+        */
+        messagesWritten.fetch_add (1, std::memory_order_relaxed);
         return true;
     }
     catch (RtMidiError &)
@@ -5355,12 +5363,6 @@ bool LumiLink::writeColour (int note, uint32_t rgb)
         message[1] = (unsigned char) note;
         message[2] = (unsigned char) want[i];
 
-        /* Counted here rather than per note: a key whose three colour channels all
-           change costs three messages, and a key whose red alone moves costs one. The
-           difference between a pattern that is comfortable and one that is not turned
-           out to live in that gap. */
-        messagesWritten.fetch_add (1, std::memory_order_relaxed);
-
         if (! sendRaw (message, 3))
             return false;
     }
@@ -5454,6 +5456,16 @@ void LumiLink::flushColours()
     const int idleRate = keyMessagesThisTick > 0 ? 400 : 800;
 
     int budget = ((animating ? targetRate : idleRate) * tickMs) / 1000;
+
+    /*
+        What the rest of this tick has already sent comes out of the same allowance.
+
+        Notes played, the pedal, configuration writes and the lit-key bits go down the
+        same wire. Charging only the colours let a busy passage put its own traffic on top
+        of a full colour budget - so it held for a moment and then fell behind, and the
+        more that was played the further over the limit it went.
+    */
+    budget -= messagesWritten.load (std::memory_order_relaxed) - messagesAtTickStart;
 
     if (budget < 1)
         budget = 1;
@@ -5549,7 +5561,7 @@ void LumiLink::flushColours()
         sentColour[note] = want;
         notesWritten.fetch_add (1, std::memory_order_relaxed);
 
-        /* What that note actually cost: one, two or three messages. */
+        /* What that key actually cost: one message per colour channel that moved. */
         budget -= messagesWritten.load (std::memory_order_relaxed) - before;
     }
 
