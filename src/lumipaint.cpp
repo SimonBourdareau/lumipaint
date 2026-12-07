@@ -288,9 +288,6 @@ LumiLink::LumiLink()
     sendMask[0].store (~(uint64_t) 0, std::memory_order_relaxed);
     sendMask[1].store (~(uint64_t) 0, std::memory_order_relaxed);
     baseReported.store (0, std::memory_order_relaxed);
-    programReplies.store (0, std::memory_order_relaxed);
-    lastReply.store (-1, std::memory_order_relaxed);
-    pingsSent.store (0, std::memory_order_relaxed);
 
     for (int i = 0; i < 128; ++i)
     {
@@ -3564,147 +3561,6 @@ void LumiLink::applyMirroredConfig (int item, int value)
 }
 
 /*
-    ROLI's packet framing, written from their own protocol sources.
-
-    F0 00 21 10 77, the index of the unit the packet is for, then a stream of 7-bit values
-    packed low bits first, then a checksum of everything after the header and F7. The
-    checksum starts at the byte count and folds each byte in as checksum * 3 + byte, kept
-    to seven bits.
-
-    Only one message is built here: a program event, type 3, followed by its three 32-bit
-    values. The rest of ROLI's protocol is the keyboard's own business and this plugin has
-    nothing to say in it.
-*/
-void LumiLink::sendProgramEvent (int unitIndex, int first, int second, int third)
-{
-    if (unitIndex < 0 || unitIndex > 63)
-        return;
-
-    std::vector<unsigned char> packet { 0xf0, 0x00, 0x21, 0x10, 0x77, (unsigned char) unitIndex };
-
-    unsigned char current = 0;
-    int bitsUsed = 0;
-
-    auto writeBits = [&] (uint32_t value, int count)
-    {
-        while (count > 0)
-        {
-            const int room = 7 - bitsUsed;
-            const int take = count < room ? count : room;
-
-            current = (unsigned char) (current | ((value & ((take == 32 ? 0xffffffffu : (1u << take) - 1u))) << bitsUsed));
-            value >>= take;
-            bitsUsed += take;
-            count -= take;
-
-            if (bitsUsed == 7)
-            {
-                packet.push_back (current);
-                current = 0;
-                bitsUsed = 0;
-            }
-        }
-    };
-
-    writeBits (0x03, 7);
-    writeBits ((uint32_t) first, 32);
-    writeBits ((uint32_t) second, 32);
-    writeBits ((uint32_t) third, 32);
-
-    if (bitsUsed != 0)
-        packet.push_back (current);
-
-    const size_t headerBytes = 6;
-    unsigned char checksum = (unsigned char) (packet.size() - headerBytes);
-
-    for (size_t i = headerBytes; i < packet.size(); ++i)
-        checksum = (unsigned char) (checksum + (checksum * 2 + packet[i]));
-
-    packet.push_back ((unsigned char) (checksum & 0x7f));
-    packet.push_back (0xf7);
-
-    if (packetSink)
-    {
-        packetSink (packet.data(), packet.size());
-        return;
-    }
-
-    sendRaw (packet.data(), packet.size());
-}
-
-void LumiLink::setPacketSink (std::function<void (const unsigned char *, size_t)> sink)
-{
-    packetSink = std::move (sink);
-}
-
-/*
-    Which keyboard shows a note.
-
-    The units are in chain order and each shows the two octaves it reported, so the one
-    that covers a note is the one a packed run for it must be addressed to - a program
-    event goes to one unit, unlike a controller message, which every block sees.
-*/
-
-int LumiLink::unitShowing (int note) const
-{
-    const int blocks = blockCount.load (std::memory_order_relaxed);
-    const int base = windowLow.load (std::memory_order_relaxed);
-    int found = -1;
-
-    for (int b = 0; b < blocks && b < 5; ++b)
-    {
-        int low = blockLow[b].load (std::memory_order_relaxed);
-
-        if (low < 0)
-            low = base + b * 24;
-
-        if (note >= low && note <= low + 23)
-        {
-            found = b;
-            break;
-        }
-    }
-
-    const std::lock_guard<std::mutex> lock (unitMutex);
-
-    /*
-        One keyboard takes everything.
-
-        Which unit shows a key only matters when there is more than one, and the ranges it
-        rests on come from reports that may not have arrived. With a single keyboard the
-        answer is that keyboard, whatever the ranges say.
-    */
-    if (found < 0)
-    {
-        if (units[0].index >= 0 && (blocks <= 1 || units[1].index < 0))
-            return units[0].index;
-
-        return -1;
-    }
-
-    return units[found].index;
-}
-
-
-void LumiLink::pingPrograms()
-{
-    std::vector<int> indices;
-
-    {
-        const std::lock_guard<std::mutex> lock (unitMutex);
-
-        for (int position = 0; position < kMaxUnits; ++position)
-            if (units[position].index >= 0)
-                indices.push_back (units[position].index);
-    }
-
-    const int ping = pingsSent.fetch_add (1, std::memory_order_relaxed) + 1;
-
-    for (int index : indices)
-        sendProgramEvent (index, 0x4C51, ping, 0);
-}
-
-/*
     What a ROLI packet says about the units on the port.
 
     The framing is F0 00 21 10 77, then the index of the unit that sent it, then a stream of
@@ -3766,6 +3622,8 @@ void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
     read (32);
 
     std::vector<std::pair<int, std::string>> serials;
+    std::vector<std::pair<int, int>> batteries;
+    std::vector<std::pair<int, std::string>> versions;
     std::vector<std::pair<int, int>> links;
     std::vector<std::pair<int, std::string>> names;
 
@@ -3794,9 +3652,14 @@ void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
                     serial += (char) read (7);
 
                 const int index = read (7);
-                read (5);
-                read (1);
+
+                /* Five bits of charge and one of whether it is plugged in, which the
+                   keyboard volunteers and nothing else here was reading. */
+                const int level = read (5);
+                const int onCharge = read (1);
+
                 serials.emplace_back (index, serial);
+                batteries.emplace_back (index, level * 2 + onCharge);
             }
 
             for (int i = 0; i < numLinks; ++i)
@@ -3806,26 +3669,6 @@ void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
                 const int second = read (7);
                 read (5);
                 links.emplace_back (first, second);
-            }
-
-            continue;
-        }
-
-        if (type == 0x28)
-        {
-            /* The program on a keyboard answering. Three 32-bit values, the first saying
-               which of this plugin's messages it is. */
-            if (remaining() < 96)
-                return;
-
-            const int first = read (32);
-            const int second = read (32);
-            const int third = read (32);
-
-            if (first == 0x4C52)
-            {
-                programReplies.fetch_add (1, std::memory_order_relaxed);
-                lastReply.store (second * 16 + (third & 15), std::memory_order_relaxed);
             }
 
             continue;
@@ -3851,6 +3694,8 @@ void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
 
             if (type == 0x07)
                 names.emplace_back (index, text);
+            else
+                versions.emplace_back (index, text);
 
             continue;
         }
@@ -3858,7 +3703,7 @@ void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
         break;
     }
 
-    if (serials.empty() && names.empty())
+    if (serials.empty() && names.empty() && versions.empty())
         return;
 
     const std::lock_guard<std::mutex> lock (unitMutex);
@@ -3978,7 +3823,46 @@ void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
         const std::string tail = text.size() > 4 ? text.substr (text.size() - 4) : text;
 
         std::snprintf (units[position].label, sizeof (units[position].label), "%s", tail.c_str());
+
+        for (const auto &pair : serials)
+            if (pair.first == index)
+                std::snprintf (units[position].serial, sizeof (units[position].serial),
+                               "%s", pair.second.c_str());
+
+        for (const auto &pair : versions)
+            if (pair.first == index && ! pair.second.empty())
+                std::snprintf (units[position].firmware, sizeof (units[position].firmware),
+                               "%s", pair.second.c_str());
+
+        for (const auto &pair : batteries)
+            if (pair.first == index)
+            {
+                units[position].battery = pair.second / 2;
+                units[position].charging = pair.second & 1;
+            }
     }
+}
+
+bool LumiLink::unitDetail (int position, std::string &serial, std::string &firmware,
+                           int &batteryPercent, bool &charging) const
+{
+    if (position < 0 || position >= kMaxUnits)
+        return false;
+
+    const std::lock_guard<std::mutex> lock (unitMutex);
+
+    if (units[position].index < 0)
+        return false;
+
+    serial = units[position].serial;
+    firmware = units[position].firmware;
+
+    /* Reported out of thirty-one, shown out of a hundred, which is what anybody reads a
+       battery as. */
+    batteryPercent = units[position].battery >= 0 ? (units[position].battery * 100) / 31 : -1;
+    charging = units[position].charging != 0;
+
+    return true;
 }
 
 std::string LumiLink::unitLabel (int position) const

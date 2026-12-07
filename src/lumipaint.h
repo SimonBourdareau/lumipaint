@@ -150,7 +150,7 @@ const uint32_t kStateMagic   = 0x4c554d31;
     there was no way to tell from the plugin which one was running. The number goes up
     with every change that reaches a keyboard, and comes off once this settles.
 */
-const char * const kPluginVersion = "1.1.0 build 20";
+const char * const kPluginVersion = "1.1.0 build 21";
 
 /*
     A paint gradient, as a handful of colour stops.
@@ -941,6 +941,13 @@ private:
     {
         int index = -1;
         char label[8] = {};
+        char serial[20] = {};
+        char firmware[12] = {};
+
+        /* As the keyboard reports it: a level out of thirty-one, and whether it is on
+           charge. Minus one until it has said. */
+        int battery = -1;
+        int charging = 0;
     };
 
     Unit units[kMaxUnits];
@@ -954,30 +961,11 @@ public:
     /* The label for the block at this position in the chain, or an empty string. */
     std::string unitLabel (int position) const;
 
-    /*
-        A message to the program running on a keyboard, carried in ROLI's own SysEx.
+    /* What a keyboard says about itself: its serial, its firmware, how full its battery
+       is out of a hundred, and whether it is charging. False when it has said nothing. */
+    bool unitDetail (int position, std::string &serial, std::string &firmware,
+                     int &batteryPercent, bool &charging) const;
 
-        Three 32-bit integers, delivered to the program's handleMessage and to nothing else
-        - no channel to reserve, no controller numbers to deconflict, and invisible to any
-        other program on the chain. Everything this plugin does still travels as ordinary
-        MIDI; this is the route it would move onto, and it is here to be proven first.
-    */
-    void sendProgramEvent (int unitIndex, int first, int second, int third);
-
-    /* Which unit shows this note, as a topology index, or minus one. */
-    int unitShowing (int note) const;
-
-    /* Diverts built packets, so a test can read what would go out without a keyboard. */
-    void setPacketSink (std::function<void (const unsigned char *, size_t)> sink);
-
-    /* Asks every keyboard on the chain to answer, and how many have. */
-    void pingPrograms();
-    int programRepliesSeen() const { return programReplies.load (std::memory_order_relaxed); }
-    int lastProgramReply() const { return lastReply.load (std::memory_order_relaxed); }
-
-    std::atomic<int> programReplies;
-    std::atomic<int> lastReply;
-    std::atomic<int> pingsSent;
 
     /*
         What is actually reaching the keyboard.
@@ -1003,7 +991,6 @@ public:
     std::atomic<int> measuredTickMs;
     int rateWindowMs = 0;
     int bytesAtTickStart = 0;
-    std::function<void (const unsigned char *, size_t)> packetSink;
     std::atomic<int> sendLow;
     std::atomic<int> sendHigh;
 

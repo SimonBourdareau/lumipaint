@@ -236,41 +236,10 @@ int refreshCursor;
 // Marks a block-to-block message as one of ours: handleMessage sees everything.
 const int kRangeTag = 0x4C50;
 
-/*
-    A message from the host, rather than from another block.
-
-    handleMessage sees both: what a neighbour sends with sendMessageToBlock, and what the
-    host sends as a program event, which travels inside ROLI's own SysEx and reaches no
-    other program. The two are told apart by the tag, as block messages already are.
-
-    Answered rather than acted on for now. Everything this program does still arrives as
-    ordinary MIDI; this is here to show the way back works before anything is moved onto
-    it, since a route that is half proven is worse than one that is not used at all.
-*/
-const int kHostPing = 0x4C51;
-const int kHostPong = 0x4C52;
-
-
 const int kReportStatus = 0xA0;
 const int kSlotWidth    = 100;
 const int kSlotBase     = 101;
 const int kSlotBlock    = 110;
-
-/* What the block says it is, so a chain that misbehaves can be read rather than guessed
-   at. Sent with the other reports; a MIDI monitor shows it as this slot's value. */
-const int kSlotType     = 102;
-const int kSlotTypeFirst = 103;
-
-/*
-    This block's own id, in two halves because an id is wider than a value.
-
-    The point is to pair it with the index ROLI's own SysEx packets carry - the byte after
-    the header, with bit 6 set on the way back. If the two agree, the plugin can put a name
-    and a serial against the right keyboard; if they do not, the name it reads belongs to
-    whichever block it happens to be counting.
-*/
-const int kSlotIdLow    = 104;
-const int kSlotIdHigh   = 105;
 
 void sendReport(int slot, int value) {
     sendMIDI(kReportStatus | controlChannel, slot & 0x7F, clamp(0, 127, value));
@@ -440,13 +409,6 @@ void reportRange() {
 /* A neighbour's range, relayed on to the host. Ignored unless this is the block that
    can reach it, so the message going to every block in the cluster is harmless. */
 void handleMessage(int data1, int data2, int data3) {
-    if (data1 == kHostPing) {
-        /* What came, who answered, and where this block sits - enough to tell which
-           keyboard replied and that the numbers survived the trip. */
-        sendMessageToHost(kHostPong, data2, getClusterXpos());
-        return;
-    }
-
     if (data1 != kRangeTag) { return; }
 
     /* Relayed without checking whether this block is the one the host listens to. If
@@ -486,19 +448,6 @@ void pollWindow() {
         lastSentWidth = w;
         sendReport(kSlotWidth, w);
     }
-
-    /*
-        What this block says it is, and what the block the topology calls first says it is.
-
-        Reported rather than acted on: a guard written from the numbers the host library
-        documents for a LUMI silenced a real one, so both numbers have to be read off the
-        wire before anything depends on either. Sent every tick rather than with the width,
-        which only goes out when it changes - a short capture missed it entirely.
-    */
-    sendReport(kSlotType, getBlockTypeForID(getBlockIdForBlockInCluster(getClusterIndex())));
-    sendReport(kSlotTypeFirst, getBlockTypeForID(getBlockIDForIndex(0)));
-    sendReport(kSlotIdLow, getBlockIDForIndex(0) & 0x7F);
-    sendReport(kSlotIdHigh, (getBlockIDForIndex(0) >> 7) & 0x7F);
 
     /* The periodic re-report, restored.
 

@@ -1026,10 +1026,19 @@ private:
                 */
                 const std::string unit = owner->link.unitLabel (b);
 
+                std::string serial;
+                std::string firmware;
+                int battery = -1;
+                bool charging = false;
+                const bool known = owner->link.unitDetail (b, serial, firmware, battery, charging);
+
                 char label[32];
 
                 if (unit.empty())
                     std::snprintf (label, sizeof (label), "block %d", b + 1);
+                else if (battery >= 0)
+                    std::snprintf (label, sizeof (label), "block %d  %s  %d%%%s", b + 1,
+                                   unit.c_str(), battery, charging ? "+" : "");
                 else
                     std::snprintf (label, sizeof (label), "block %d  %s", b + 1, unit.c_str());
                 draw->AddText (ImVec2 (x0 + 3.0f, y - 15.0f), tint, label);
