@@ -5646,12 +5646,30 @@ void LumiLink::flushColours()
 
     colourRefreshCountdown = 5;
 
-    /* Unfiltered, for the same reason the send path is: a key outside a guessed window
-       would never be repaired, so anything lost on a chained block's relay would stay
-       wrong forever. */
-    writeColour (refreshCursor, desiredColour[refreshCursor].load (std::memory_order_relaxed));
+    /*
+        Only keys a keyboard shows.
 
-    refreshCursor = (refreshCursor + 1) & 127;
+        This was left unfiltered when the window was a guess: a key wrongly judged out of
+        range would never have been repaired. The window is now built from what the blocks
+        report and the send path already honours it, so a key outside it holds nothing to
+        repair - it was never sent. Unfiltered, four sweeps in five went to keys that do
+        not exist.
+
+        Skipping them also makes the sweep useful: twenty-four keys come round every two
+        seconds instead of a hundred and twenty-eight every eight.
+    */
+    for (int tried = 0; tried < 128; ++tried)
+    {
+        const int note = refreshCursor;
+
+        refreshCursor = (refreshCursor + 1) & 127;
+
+        if (sendsNote (note))
+        {
+            writeColour (note, desiredColour[note].load (std::memory_order_relaxed));
+            break;
+        }
+    }
 }
 
 void LumiLink::shutdownDevice()
