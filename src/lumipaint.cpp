@@ -5450,10 +5450,18 @@ void LumiLink::flushColours()
                       - windowLow.load (std::memory_order_relaxed) + 1;
     const int manual = sendRate.load (std::memory_order_relaxed);
 
-    /* Messages a second: manual in steps of four hundred, automatic a little under the
-       two thousand at which the keyboard was seen to fall behind. */
-    const int targetRate = manual > 0 ? manual * 400 : (visible > 30 ? 1100 : 1600);
-    const int idleRate = keyMessagesThisTick > 0 ? 400 : 800;
+    /*
+        Messages a second: manual in steps of four hundred, automatic under the wall.
+
+        Measured on a Piano M: comfortable at four hundred, falling behind above eleven
+        hundred. Eleven hundred three-byte messages a second is about thirty-three
+        kilobits, which is serial MIDI's thirty-one and a quarter - so the ceiling is the
+        wire, not the firmware, and no allowance can go past it. Nine hundred leaves room
+        for what playing adds; a chain gets less, the relayed block being slower than the
+        master.
+    */
+    const int targetRate = manual > 0 ? manual * 400 : (visible > 30 ? 700 : 900);
+    const int idleRate = keyMessagesThisTick > 0 ? 300 : 600;
 
     int budget = ((animating ? targetRate : idleRate) * tickMs) / 1000;
 
