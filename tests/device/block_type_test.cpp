@@ -160,5 +160,54 @@ int main (int argc, char** argv)
                      before == after ? "ignored" : "taken");
     }
 
+    /*
+        A packed run: four keys in one message. Checked by looking for the colours it
+        should have written, since the note table lives in the program's heap.
+    */
+    {
+        blockType = 7;
+        callNoArgs ("initialise/v");
+
+        const int base = 60;
+        const int count = 4;
+        const int colours[4] = { 0xF00, 0x0F0, 0x00F, 0xFFF };
+
+        const int header = (0x4C54 << 16) | (base << 8) | count;
+        const int second = (colours[0] << 12) | colours[1];
+        const int third = (colours[2] << 12) | colours[3];
+
+        call ("handleMessage/viii", (int32) header, (int32) second, (int32) third);
+
+        int found = 0;
+
+        for (int k = 0; k < count; ++k)
+        {
+            const uint32 want = 0xff000000u
+                              | ((uint32) (((colours[k] >> 8) & 0xf) * 17) << 16)
+                              | ((uint32) (((colours[k] >> 4) & 0xf) * 17) << 8)
+                              | (uint32) ((colours[k] & 0xf) * 17);
+
+            bool seen = false;
+
+            for (uint32 i = 0; i + 3 < 2120 && ! seen; ++i)
+            {
+                const uint32 value = (uint32) rn.getHeapByte (i)
+                                   | ((uint32) rn.getHeapByte (i + 1) << 8)
+                                   | ((uint32) rn.getHeapByte (i + 2) << 16)
+                                   | ((uint32) rn.getHeapByte (i + 3) << 24);
+
+                if (value == want)
+                    seen = true;
+            }
+
+            if (seen)
+                ++found;
+            else
+                std::printf ("   key %d (%06X) not written\n", base + k, want & 0xffffff);
+        }
+
+        std::printf ("a packed run of four keys wrote %d of them\n", found);
+    }
+
     return 0;
 }

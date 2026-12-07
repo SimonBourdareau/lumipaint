@@ -279,6 +279,8 @@ LumiLink::LumiLink()
       running (false), connected (false), externalInput (false)
 {
     messagesWritten.store (0, std::memory_order_relaxed);
+    bytesWritten.store (0, std::memory_order_relaxed);
+    bytesPerSecond.store (0, std::memory_order_relaxed);
     messagesPerSecond.store (0, std::memory_order_relaxed);
     notesWritten.store (0, std::memory_order_relaxed);
     notesPerSecond.store (0, std::memory_order_relaxed);
@@ -4623,13 +4625,16 @@ void LumiLink::run()
 
         lastTickMs = elapsedMs;
         measuredTickMs.store (elapsedMs, std::memory_order_relaxed);
-        messagesAtTickStart = messagesWritten.load (std::memory_order_relaxed);
+        bytesAtTickStart = bytesWritten.load (std::memory_order_relaxed);
         rateWindowMs += elapsedMs;
 
         if (rateWindowMs >= 1000)
         {
             const int written = notesWritten.exchange (0, std::memory_order_relaxed);
             const int sent = messagesWritten.exchange (0, std::memory_order_relaxed);
+            const int bytes = bytesWritten.exchange (0, std::memory_order_relaxed);
+
+            bytesPerSecond.store ((bytes * 1000) / rateWindowMs, std::memory_order_relaxed);
             notesPerSecond.store ((written * 1000) / rateWindowMs, std::memory_order_relaxed);
             messagesPerSecond.store ((sent * 1000) / rateWindowMs, std::memory_order_relaxed);
             rateWindowMs = 0;
@@ -5176,6 +5181,7 @@ bool LumiLink::sendRaw (unsigned char *bytes, size_t length)
             and the allowance has to as well.
         */
         messagesWritten.fetch_add (1, std::memory_order_relaxed);
+        bytesWritten.fetch_add ((int) length, std::memory_order_relaxed);
         return true;
     }
     catch (RtMidiError &)
@@ -5564,17 +5570,20 @@ void LumiLink::flushColours()
     const int manual = sendRate.load (std::memory_order_relaxed);
 
     /*
-        Messages a second: manual in steps of four hundred, automatic under the wall.
+        Bytes a second, because bytes are what the wire counts.
 
-        Measured on a Piano M: comfortable at four hundred, falling behind above eleven
-        hundred. Eleven hundred three-byte messages a second is about thirty-three
-        kilobits, which is serial MIDI's thirty-one and a quarter - so the ceiling is the
-        wire, not the firmware, and no allowance can go past it. Nine hundred leaves room
-        for what playing adds; a chain gets less, the relayed block being slower than the
-        master.
+        Measured on a Piano M: falling behind above eleven hundred three-byte messages a
+        second, which is thirty-three hundred bytes, which is serial MIDI's thirty-one and
+        a quarter kilobits. The wire is the ceiling.
+
+        Counted in messages, a packed run looked like one message while being twenty-three
+        bytes - eight ordinary messages' worth. Three hundred a second is nearly seven
+        thousand bytes, twice what the wire carries, and the keyboard dropped most of
+        them: three keys lit and the rest sat stuck. A packet is not a message, and only
+        bytes compare honestly across the two routes.
     */
-    const int targetRate = manual > 0 ? manual * 400 : (visible > 30 ? 700 : 900);
-    const int idleRate = keyMessagesThisTick > 0 ? 300 : 600;
+    const int targetRate = manual > 0 ? manual * 1200 : (visible > 30 ? 2600 : 3300);
+    const int idleRate = keyMessagesThisTick > 0 ? 900 : 1800;
 
     int budget = ((animating ? targetRate : idleRate) * tickMs) / 1000;
 
@@ -5586,13 +5595,13 @@ void LumiLink::flushColours()
         of a full colour budget - so it held for a moment and then fell behind, and the
         more that was played the further over the limit it went.
     */
-    budget -= messagesWritten.load (std::memory_order_relaxed) - messagesAtTickStart;
+    budget -= bytesWritten.load (std::memory_order_relaxed) - bytesAtTickStart;
 
     if (budget < 1)
         budget = 1;
 
-    if (budget > 40)
-        budget = 40;
+    if (budget > 120)
+        budget = 120;
     int scanned = 0;
 
     while (scanned < 128 && budget > 0)
@@ -5676,7 +5685,7 @@ void LumiLink::flushColours()
         /* Recorded only if it actually went. A failed write leaves the note dirty, so
            the next tick tries again rather than the cache claiming a colour the device
            never received. */
-        const int before = messagesWritten.load (std::memory_order_relaxed);
+        const int before = bytesWritten.load (std::memory_order_relaxed);
 
         if (packing)
         {
@@ -5703,7 +5712,14 @@ void LumiLink::flushColours()
                 ++run;
             }
 
-            const int took = sendColourRun (note, run);
+            /*
+                Under three keys the old route is cheaper.
+
+                A packed packet is twenty-three bytes whatever is in it; three keys the old
+                way are twenty-seven and two are eighteen. A run of one or two costs more
+                packed than plain, so it goes plain.
+            */
+            const int took = run >= 3 ? sendColourRun (note, run) : 0;
 
             /*
                 A run that could not be addressed falls through to the old route rather
@@ -5718,7 +5734,7 @@ void LumiLink::flushColours()
             {
                 notesWritten.fetch_add (took, std::memory_order_relaxed);
                 scanned += took - 1;
-                budget -= messagesWritten.load (std::memory_order_relaxed) - before;
+                budget -= bytesWritten.load (std::memory_order_relaxed) - before;
                 continue;
             }
         }
@@ -5729,8 +5745,8 @@ void LumiLink::flushColours()
         sentColour[note] = want;
         notesWritten.fetch_add (1, std::memory_order_relaxed);
 
-        /* What that key actually cost: one message per colour channel that moved. */
-        budget -= messagesWritten.load (std::memory_order_relaxed) - before;
+        /* What that key actually cost: three bytes per colour channel that moved. */
+        budget -= bytesWritten.load (std::memory_order_relaxed) - before;
     }
 
     dirtyCursor = (dirtyCursor + scanned) & 127;
