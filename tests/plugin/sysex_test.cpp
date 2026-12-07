@@ -253,6 +253,106 @@ int main()
             ok = false;
     }
 
+    /*
+        A packed run: four keys in one message, and the packet decoded the way the device
+        program reads it.
+    */
+    {
+        LumiPaint packed;
+
+        packed.link.setClusterWidth (1);
+        packed.link.setWindowBase (60);
+        packed.link.setBlockRange (0, 60);
+        packed.link.packedColours.store (1, std::memory_order_relaxed);
+
+        /* The unit that shows note 60, as the topology reported it. */
+        const auto topology = fromHex (kTopologyAndNames);
+        packed.link.readDeviceSysex (topology.data(), topology.size());
+
+        std::vector<unsigned char> sent;
+        packed.link.setPacketSink ([&sent] (const unsigned char *data, size_t size)
+        {
+            sent.assign (data, data + size);
+        });
+
+        packed.link.setColour (60, 0xff0000);
+        packed.link.setColour (61, 0x00ff00);
+        packed.link.setColour (62, 0x0000ff);
+        packed.link.setColour (63, 0xffffff);
+
+        const int took = packed.link.sendColourRun (60, 4);
+        packed.link.setPacketSink (nullptr);
+
+        std::printf ("four keys in %zu bytes, one message, covering %d keys\n", sent.size(), took);
+
+        if (took != 4 || sent.size() > 32 || sent.empty())
+            ok = false;
+
+        /* Read it back the way the device does. */
+        size_t atByte = 6;
+        int atBit = 0;
+
+        auto read = [&] (int wanted)
+        {
+            uint32_t value = 0;
+            int shift = 0;
+
+            while (wanted > 0 && atByte < sent.size())
+            {
+                const uint32_t current = (uint32_t) (sent[atByte] >> atBit);
+                const int available = 7 - atBit;
+
+                if (available > wanted)
+                {
+                    value |= (current & ((1u << wanted) - 1u)) << shift;
+                    atBit += wanted;
+                    break;
+                }
+
+                value |= current << shift;
+                wanted -= available;
+                shift += available;
+                atBit = 0;
+                ++atByte;
+            }
+
+            return (int) value;
+        };
+
+        const int type = read (7);
+        const int header = read (32);
+        const int second = read (32);
+        const int third = read (32);
+
+        const int base = (header >> 8) & 0xff;
+        const int count = header & 0xff;
+        const int tag = (header >> 16) & 0xffff;
+
+        /* What the device program will make of the two payload values. */
+        const int first = (second >> 12) & 0xfff;
+        const int secondKey = second & 0xfff;
+        const int thirdKey = (third >> 12) & 0xfff;
+        const int fourthKey = third & 0xfff;
+
+        std::printf ("decoded: message type %d, tag %04X, from key %d, %d keys\n",
+                     type, tag, base, count);
+        std::printf ("         colours %03X %03X %03X %03X\n",
+                     first, secondKey, thirdKey, fourthKey);
+
+        /*
+            Red was asked for, so the first key's red nibble is the largest of its three.
+            Not that the others are nought: what reaches a key is composited, and the
+            resting colour of the keyboard shows through.
+        */
+        const int r = (first >> 8) & 0xf;
+        const int g = (first >> 4) & 0xf;
+        const int b = first & 0xf;
+        const bool redIsRed = r > g && r > b;
+
+        if (type != 3 || tag != 0x4C54 || base != 60 || count != 4 || ! redIsRed)
+            ok = false;
+    }
+
     return ok ? 0 : 1;
 }
 
