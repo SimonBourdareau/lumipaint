@@ -5501,6 +5501,19 @@ void LumiLink::flushColours()
         A chain is driven more gently than a single keyboard: in a chain the limit is the
         relayed block, which has less throughput than the master on USB.
     */
+    /*
+        Sharing puts the window out of reach.
+
+        A zone may be offset: keys under one hand sounding notes two octaves below, which
+        is the point of the offset. The colours then sit at note numbers the keyboard's own
+        range knows nothing about, and filtering them against that range throws away every
+        one of them - with two instances sharing, neither zone appeared at all.
+
+        So the window is for a keyboard playing its own notes. Sharing sends the lot, as it
+        did before there was a window.
+    */
+    const bool shared = zoned.load (std::memory_order_relaxed) != 0;
+
     const int visible = windowHigh.load (std::memory_order_relaxed)
                       - windowLow.load (std::memory_order_relaxed) + 1;
     const int manual = sendRate.load (std::memory_order_relaxed);
@@ -5561,8 +5574,8 @@ void LumiLink::flushColours()
             A skipped note is left dirty rather than marked sent, so it goes out the
             moment the window moves over it.
         */
-        if ((sendMask[note >> 6].load (std::memory_order_relaxed)
-                & ((uint64_t) 1 << (note & 63))) == 0)
+        if (! shared && (sendMask[note >> 6].load (std::memory_order_relaxed)
+                           & ((uint64_t) 1 << (note & 63))) == 0)
             continue;
 
 
@@ -5664,7 +5677,7 @@ void LumiLink::flushColours()
 
         refreshCursor = (refreshCursor + 1) & 127;
 
-        if (sendsNote (note))
+        if (shared || sendsNote (note))
         {
             writeColour (note, desiredColour[note].load (std::memory_order_relaxed));
             break;
