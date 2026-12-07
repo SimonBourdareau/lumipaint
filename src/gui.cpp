@@ -643,8 +643,6 @@ private:
             this plugin does still goes as ordinary MIDI; this says whether the other route
             works on this rig before anything is moved onto it.
         */
-        ImGui::SameLine (0.0f, 12.0f);
-
         /* What is reaching the keyboard, in numbers rather than impressions. */
         ImGui::SameLine (0.0f, 12.0f);
         ImGui::TextDisabled ("%d notes/s, %d msg/s (%d kbit/s), tick %d ms",
@@ -652,23 +650,6 @@ private:
                              owner->link.messagesPerSecond.load (std::memory_order_relaxed),
                              (owner->link.messagesPerSecond.load (std::memory_order_relaxed) * 30) / 1000,
                              owner->link.measuredTickMs.load (std::memory_order_relaxed));
-
-        if (ImGui::SmallButton ("ping programs"))
-            owner->link.pingPrograms();
-
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip ("Sends a program event to each keyboard and counts the replies.\n"
-                               "Nothing else uses this route yet.");
-
-        const int replies = owner->link.programRepliesSeen();
-
-        if (replies > 0)
-        {
-            ImGui::SameLine();
-            ImGui::TextDisabled ("%d repl%s, last from position %d",
-                                 replies, replies == 1 ? "y" : "ies",
-                                 owner->link.lastProgramReply() & 15);
-        }
 
         ImGui::SameLine (0.0f, 20.0f);
 
@@ -1030,7 +1011,7 @@ private:
                 std::string firmware;
                 int battery = -1;
                 bool charging = false;
-                const bool known = owner->link.unitDetail (b, serial, firmware, battery, charging);
+                owner->link.unitDetail (b, serial, firmware, battery, charging);
 
                 char label[32];
 
