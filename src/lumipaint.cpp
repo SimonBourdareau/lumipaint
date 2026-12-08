@@ -1370,8 +1370,21 @@ bool LumiLink::noteInZone (int note) const
     if (zoned.load (std::memory_order_relaxed) == 0)
         return true;
 
+    /*
+        Sharing on, but no zone actually held.
+
+        The claim can fail - another instance owns that range, or one that crashed is
+        still registered as owning it - and an instance in that state owns nothing. It
+        used to answer no to every note, which turned away everything a note causes:
+        the ripple, the afterglow, the degree root, the velocity. The colours carried on,
+        since they do not come through here, so the keyboard looked alive while two
+        effects were silently dead until the host was restarted and the claim retried.
+
+        Owning no range is not the same as owning an empty one. With nothing to filter
+        against, the note is this instance's business, as it is when sharing is off.
+    */
     if (zoneHeld.load (std::memory_order_relaxed) == 0)
-        return false;
+        return true;
 
     return note >= zoneLow.load (std::memory_order_relaxed)
         && note <= zoneHigh.load (std::memory_order_relaxed);

@@ -150,7 +150,7 @@ const uint32_t kStateMagic   = 0x4c554d31;
     there was no way to tell from the plugin which one was running. The number goes up
     with every change that reaches a keyboard, and comes off once this settles.
 */
-const char * const kPluginVersion = "1.2.0 build 1";
+const char * const kPluginVersion = "1.2.0 build 2";
 
 /*
     A paint gradient, as a handful of colour stops.
