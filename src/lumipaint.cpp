@@ -199,6 +199,8 @@ void ColourInputDecoder::feed (LumiLink &link, uint8_t status, uint8_t data1, ui
             link.setClusterWidth (data2);
         else if (data1 == kSlotBase)
             link.setWindowBase (data2);
+        else if (data1 == kSlotKeys)
+            link.setBlockKeys (data2);
         else if (data1 >= kSlotBlock && data1 < kSlotBlock + 5)
             link.setBlockRange (data1 - kSlotBlock, data2);
         else if (data1 < 64)
@@ -316,6 +318,7 @@ LumiLink::LumiLink()
     windowLow.store (0, std::memory_order_relaxed);
     windowHigh.store (127, std::memory_order_relaxed);
     blockCount.store (0, std::memory_order_relaxed);
+    blockKeys.store (24, std::memory_order_relaxed);
     sendLow.store (0, std::memory_order_relaxed);
     sendHigh.store (127, std::memory_order_relaxed);
     messagesIn.store (0, std::memory_order_relaxed);
@@ -1214,7 +1217,8 @@ void LumiLink::triggerSplash (int level)
     in from one edge - which looks like a bug rather than a splash.
 
     Taken from the blocks themselves rather than from the window, because the window is
-    computed as blocks * 24 keys from one base and only describes a contiguous cluster.
+    computed as blocks times the key count from one base and only describes a contiguous
+    cluster.
     Blocks that have been given their own octaves report their own bases, and the point
     halfway between the bottom of the lowest and the top of the highest is the middle of
     the instrument in both cases. When they are not contiguous that point can land in the
@@ -1482,13 +1486,13 @@ int LumiLink::splashOrigin() const
         /* Nothing has reported yet, so fall back to the window - which before any
            device is seen is the whole range, and 60 again. */
         lowest = windowLow.load (std::memory_order_relaxed);
-        highest = windowHigh.load (std::memory_order_relaxed) - 23;
+        highest = windowHigh.load (std::memory_order_relaxed) - (blockKeys.load (std::memory_order_relaxed) - 1);
 
         if (highest < lowest)
             highest = lowest;
     }
 
-    int centre = (lowest + (highest + 23)) / 2;
+    int centre = (lowest + (highest + blockKeys.load (std::memory_order_relaxed) - 1)) / 2;
 
     if (centre < 0)
         centre = 0;
@@ -3899,7 +3903,7 @@ void LumiLink::setClusterWidth (int blocks)
     blockCount.store (blocks, std::memory_order_relaxed);
 
     const int low = windowLow.load (std::memory_order_relaxed);
-    int high = low + blocks * 24 - 1;
+    int high = low + blocks * blockKeys.load (std::memory_order_relaxed) - 1;
 
     if (high > 127)
         high = 127;
@@ -3965,6 +3969,40 @@ void LumiLink::setBlockRange (int position, int lowNote)
     */
 }
 
+/*
+    What one block covers, told by the block rather than assumed.
+
+    The number only ever changes when a different keyboard is plugged in, so recomputing
+    the window on it is cheap, and leaving it stale is not: a Piano announcing itself
+    after a LUMI would otherwise keep the LUMI's twenty-four-key window and go dark
+    above its second octave.
+*/
+void LumiLink::setBlockKeys (int keys)
+{
+    if (keys < 1 || keys > 128)
+        return;
+
+    if (keys == blockKeys.load (std::memory_order_relaxed))
+        return;
+
+    blockKeys.store (keys, std::memory_order_relaxed);
+
+    const int blocks = blockCount.load (std::memory_order_relaxed);
+
+    if (blocks >= 1)
+    {
+        const int low = windowLow.load (std::memory_order_relaxed);
+        int high = low + blocks * keys - 1;
+
+        if (high > 127)
+            high = 127;
+
+        windowHigh.store (high, std::memory_order_relaxed);
+    }
+
+    recomputeSendRange();
+}
+
 void LumiLink::recomputeSendRange()
 {
     int blocks = blockCount.load (std::memory_order_relaxed);
@@ -3998,6 +4036,8 @@ void LumiLink::recomputeSendRange()
         blocks = 5;
 
     const int base = windowLow.load (std::memory_order_relaxed);
+    const int keys = blockKeys.load (std::memory_order_relaxed);
+    const int span = keys - 1;
     int lo = 127;
     int hi = 0;
     uint64_t mask[2] = { 0, 0 };
@@ -4009,7 +4049,7 @@ void LumiLink::recomputeSendRange()
         /* A block that has not reported is assumed to sit where a chain would put it.
            Never assumed absent - that is what made one go dark. */
         if (low < 0)
-            low = base + b * 24;
+            low = base + b * keys;
 
         /*
             Each keyboard's own two octaves, kept separately rather than merged into one
@@ -4019,15 +4059,15 @@ void LumiLink::recomputeSendRange()
             the range and one at the top would, as a single span, have the plugin painting
             every key in between - keys no keyboard has.
         */
-        for (int note = low; note <= low + 23; ++note)
+        for (int note = low; note <= low + span; ++note)
             if (note >= 0 && note < 128)
                 mask[note >> 6] |= (uint64_t) 1 << (note & 63);
 
         if (low < lo)
             lo = low;
 
-        if (low + 23 > hi)
-            hi = low + 23;
+        if (low + span > hi)
+            hi = low + span;
     }
 
     sendMask[0].store (mask[0], std::memory_order_relaxed);
@@ -4060,6 +4100,7 @@ bool LumiLink::isVisible (int note) const
         return true;
 
     const int base = windowLow.load (std::memory_order_relaxed);
+    const int keys = blockKeys.load (std::memory_order_relaxed);
 
     for (int b = 0; b < blocks && b < 5; ++b)
     {
@@ -4079,9 +4120,9 @@ bool LumiLink::isVisible (int note) const
             are linked.
         */
         const int reported = blockLow[b].load (std::memory_order_relaxed);
-        const int low = reported >= 0 ? reported : base + b * 24;
+        const int low = reported >= 0 ? reported : base + b * keys;
 
-        if (note >= low && note <= low + 23)
+        if (note >= low && note <= low + keys - 1)
             return true;
     }
 

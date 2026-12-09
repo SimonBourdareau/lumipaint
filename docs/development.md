@@ -172,22 +172,38 @@ messages. The plugin also checks whether the note is held and whether the slot i
 because physical key pressure can use channel 16 under MPE. Some reports are repeated to
 recover from messages lost in the chain relay.
 
-## Larger ROLI pianos
+## Two keyboard sizes
 
-Only LUMI Keys and Piano M have been tested. To inspect a larger device, flash
-`device/probe_ruler.littlefoot`; it lights each key with its LED index. Then flash
-`device/lumi_paint.littlefoot` again.
+The 49-key ROLI Piano is one block, not a chain of 24-key ones, so it gets its own
+program: `device/lumipaint_roli_piano.littlefoot`. It is the 24-key program with four
+numbers changed - `numKeys`, `startNote`, the five per-key array sizes, and the
+four-octaves-per-step topology shift - and nothing else, so a fix made in one belongs in
+the other.
 
-If the device reports as a chain of 24-key blocks, it should work without changes. The
-topology code supports up to five blocks. If it is one larger block, update
-`device/lumi_paint.littlefoot` to:
+Heap is the binding constraint. Five arrays twenty-five slots longer costs five hundred
+bytes, and the 24-key build only had six hundred spare, so the Piano build sits inside a
+hundred bytes of the 7200-byte ceiling. `tests/device/check.sh` compiles both and prints
+what is left; anything added to the Piano program has to come out of that figure rather
+than be assumed to fit. Littlefoot gives no error when the heap runs short - Dashboard's
+settings panel silently disappears instead.
 
-1. Read the key count with `getNumKeys()` instead of fixed `numKeys = 24`.
-2. Size `pressed`, `keyPressure`, `keyBend`, `keyChannel` and `keyNote` arrays to that count.
-3. Derive `startNote` rather than assuming 48.
+The plugin does need to know which size it is talking to. It used to compute the window
+of notes worth sending as twenty-four keys per block, which on a Piano covers the bottom
+two octaves and silences everything above them, so the device now reports its key count
+on slot 102 and the plugin's window, visibility test and editor brackets follow it. A
+keyboard running a program older than 1.2.1 never sends it and is assumed to be 24 keys,
+which is what it is.
 
-Do not oversize the arrays: Littlefoot has a limited heap, and oversized arrays can make
-Dashboard's settings panel silently disappear. The plugin itself should not need changes.
+Two numbers in the Piano program are guesses that only hardware can settle: `startNote =
+36`, so the keybed spans C2 to C6 with middle C in the centre, and `target="Lumi"` in the
+metadata, which is the string ROLI Dashboard accepts for the Piano M and is assumed to
+cover the Piano as well. If Dashboard will not offer the program for a Piano, the target
+string is the thing to change. If the lights sit an octave away from the notes the keybed
+sends, `startNote` is; the plugin's Display offset corrects it meanwhile without
+reflashing.
+
+To inspect a device, flash `device/probe_ruler.littlefoot`; it lights each key with its
+LED index.
 
 ## Known limitations and hardware testing
 

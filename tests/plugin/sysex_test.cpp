@@ -142,6 +142,69 @@ int main()
         if (! lowKey || gapKey || ! highKey)
             ok = false;
 
+        /*
+            A 49-key ROLI Piano.
+
+            The window used to be twenty-four keys per block whatever was plugged in,
+            which on a Piano starting at C2 covered its bottom two octaves and skipped
+            every key above them. The keyboard reports its own key count now, so the
+            top of the keybed has to be sent, and a chained pair has to span ninety-eight
+            keys rather than forty-eight.
+        */
+        {
+            LumiPaint piano;
+
+            piano.link.setBlockKeys (49);
+            piano.link.setClusterWidth (1);
+            piano.link.setWindowBase (36);
+
+            std::printf ("one ROLI Piano from note 36 sends notes %d to %d\n",
+                         piano.link.sendRangeLow(), piano.link.sendRangeHigh());
+
+            if (piano.link.sendRangeLow() != 36 || piano.link.sendRangeHigh() != 84)
+                ok = false;
+
+            const bool topKey = piano.link.sendsNote (84);
+            const bool pastTop = piano.link.sendsNote (85);
+
+            std::printf ("its top key %s, the key past it %s\n",
+                         topKey ? "sent" : "skipped", pastTop ? "sent" : "skipped");
+
+            if (! topKey || pastTop)
+                ok = false;
+
+            /* Two of them from C2 reach past the top of MIDI, so the window is the
+               rest of the range rather than ninety-eight keys. */
+            piano.link.setClusterWidth (2);
+
+            std::printf ("two ROLI Pianos from note 36 send notes %d to %d\n",
+                         piano.link.sendRangeLow(), piano.link.sendRangeHigh());
+
+            if (piano.link.sendRangeLow() != 36 || piano.link.sendRangeHigh() != 127
+                || ! piano.link.sendsNote (120))
+                ok = false;
+        }
+
+        /*
+            A keyboard reporting after the window was already built on the old
+            assumption. Arriving in that order is the ordinary case - the width and the
+            base are sent before the key count on the first pass - so the count has to
+            widen a window that has already been computed, not only feed the next one.
+        */
+        {
+            LumiPaint late;
+
+            late.link.setClusterWidth (1);
+            late.link.setWindowBase (36);
+            late.link.setBlockKeys (49);
+
+            std::printf ("key count arriving last still reaches note %d\n",
+                         late.link.sendRangeHigh());
+
+            if (late.link.sendRangeHigh() != 84 || ! late.link.sendsNote (84))
+                ok = false;
+        }
+
         /* And a keyboard that has said nothing yet gets everything. */
         LumiPaint fresh;
 

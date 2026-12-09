@@ -961,9 +961,10 @@ private:
                    what they are doing. */
                 /* Reported if it can report, assumed contiguous if it cannot - a
                    chained block has no route back to the host and stays silent. */
+                const int keys = owner->link.getBlockKeys();
                 const int reported = owner->link.getBlockLow (b);
-                const int bLow = reported >= 0 ? reported : wLow + b * 24;
-                const int bHigh = bLow + 23;
+                const int bLow = reported >= 0 ? reported : wLow + b * keys;
+                const int bHigh = bLow + keys - 1;
 
                 if (bHigh < lowNote || bLow > highNote)
                     continue;
