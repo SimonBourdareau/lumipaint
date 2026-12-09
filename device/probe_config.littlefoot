@@ -30,7 +30,7 @@
     Load it and open Dashboard.
 
     Panel shows six controls
-        The keyboard is fine and the fault is somewhere in lumi_paint.littlefoot -
+        The keyboard is fine and the fault is somewhere in lumipaint_lumi_keys.littlefoot -
         something it does elsewhere is taking the panel down, and it can be found by
         adding this program's contents back a piece at a time.
 

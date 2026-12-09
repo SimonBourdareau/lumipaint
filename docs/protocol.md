@@ -1,7 +1,9 @@
 # LumiPaint MIDI protocol
 
-All messages use MIDI **channel 16** unless otherwise noted. The device program is
-`device/lumi_paint.littlefoot`; the protocol overview is in `art/protocol.svg`.
+All messages use MIDI **channel 16** unless otherwise noted. The device programs are
+`device/lumipaint_lumi_keys.littlefoot` (24 keys) and
+`device/lumipaint_roli_piano.littlefoot` (49 keys), which speak the same protocol and
+differ only in how many keys they own; the protocol overview is in `art/protocol.svg`.
 
 ## Plugin to keyboard
 
@@ -38,6 +40,7 @@ slot rather than a pitch.
 | 0–63 | Configuration item changed: slot is the item ID, value is the new setting; signed values are offset by 64 |
 | 100 | Number of blocks in the chain |
 | 101 | Lowest note shown by the leftmost block |
+| 102 | Keys per block: 24 on LUMI Keys and Piano M, 49 on the ROLI Piano. Assumed to be 24 until reported, which is what a keyboard running a program older than 1.2.1 leaves it at |
 | 110 + n | Lowest note shown by block *n* |
 
 Reports use aftertouch rather than CC because CC messages do not identify their sender and

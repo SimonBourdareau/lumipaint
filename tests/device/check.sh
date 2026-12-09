@@ -34,4 +34,7 @@ FLAGS="-std=c++17 -O1 -w -DJUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 -DJUCE_STANDAL
 [ -f juce_core.o ] || g++ $FLAGS -c juce6/modules/juce_core/juce_core.cpp -o juce_core.o
 g++ $FLAGS "$HERE/block_type_test.cpp" juce_core.o -o device_test -lpthread -ldl
 
-./device_test "$PROJECT/device/lumi_paint.littlefoot"
+for program in "$PROJECT/device/lumipaint_lumi_keys.littlefoot" "$PROJECT/device/lumipaint_roli_piano.littlefoot"; do
+    echo "== $(basename "$program")"
+    ./device_test "$program"
+done

@@ -8,7 +8,7 @@ show_dialog() { events+=(prompt); return "$dialog_status"; }
 show_notice() { notices+=("$1"); }
 open_dashboard() { events+=(dashboard); return "$dashboard_status"; }
 reveal_program() { events+=(finder); [[ $1 == "$program" ]]; return "$finder_status"; }
-program="/example/User's Library/lumi_paint.littlefoot"
+program="/example/User's Library/lumipaint_lumi_keys.littlefoot"
 dialog_status=0
 dashboard_status=1
 finder_status=0

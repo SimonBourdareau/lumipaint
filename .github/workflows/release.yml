@@ -178,5 +178,6 @@ jobs:
             the first time: open System Settings, Privacy & Security, and allow it.
             **Linux** — untar and copy `LumiPaint.clap` into `~/.clap`.
 
-            The keyboard still has to be flashed with `device/lumi_paint.littlefoot`
-            through ROLI Dashboard before anything lights up.
+            The keyboard still has to be flashed through ROLI Dashboard before anything
+            lights up: `device/lumipaint_lumi_keys.littlefoot` for LUMI Keys and the
+            Piano M, `device/lumipaint_roli_piano.littlefoot` for the 49-key ROLI Piano.

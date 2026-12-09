@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  Give every MIDI note its own colour on a ROLI LUMI keyboard — directly from your DAW.
+  Give every MIDI note its own colour on a ROLI LUMI keyboard or Piano — directly from your DAW.
 </p>
 
 LumiPaint replaces the keyboard's two-colour factory lighting program with a 128-note
@@ -15,9 +15,12 @@ animate the keyboard, or copy colours from another plugin's on-screen keyboard.
 
 ## At a glance
 
-- **Device program:** `device/lumi_paint.littlefoot` runs on the keyboard and controls its LEDs.
+- **Device program:** runs on the keyboard and controls its LEDs. Two builds, one per
+  keyboard size: `device/lumipaint_lumi_keys.littlefoot` for the 24-key LUMI Keys and
+  Piano M, `device/lumipaint_roli_piano.littlefoot` for the 49-key ROLI Piano.
 - **DAW plugin:** `src/` builds the editor and colour engine.
-- **Tested hardware:** ROLI LUMI Keys and Piano M, including two chained blocks.
+- **Tested hardware:** ROLI LUMI Keys and Piano M, including two chained blocks. The
+  49-key build is untested on hardware.
 - **Firmware:** ROLI firmware **1.3.0 or later** is required.
 - **Platforms:** Windows tested; macOS builds and selected host paths tested; Linux remains untested.
 
@@ -35,9 +38,10 @@ Download the latest package from the [Releases page](../../releases/latest).
 
 1. Unzip the entire package into a folder.
 2. Run `install-windows.bat`.
-3. In ROLI Dashboard, drag `lumi_paint.littlefoot` onto your keyboard. It appears there as
-   *LumiPaint - per-note colour for LUMI Keys*; on its own it shows nothing, because the
-   colours come from the plugin.
+3. In ROLI Dashboard, drag the program for your keyboard onto it:
+   `lumipaint_lumi_keys.littlefoot` for LUMI Keys and the Piano M,
+   `lumipaint_roli_piano.littlefoot` for the 49-key ROLI Piano. It appears there as
+   *LumiPaint*; on its own it shows nothing, because the colours come from the plugin.
 4. Rescan plugins in your DAW and load LumiPaint on a MIDI track.
 
 To remove the plugins, run `uninstall-windows.bat`.
@@ -46,12 +50,12 @@ To remove the plugins, run `uninstall-windows.bat`.
 
 1. Unzip the package and open **Install LumiPaint.app**.
 2. Follow the setup prompts.
-3. When ROLI Dashboard opens, drag the revealed `lumi_paint.littlefoot` file onto your keyboard.
+3. When ROLI Dashboard opens, drag the revealed program for your keyboard onto it.
 4. Rescan plugins in your DAW and load LumiPaint on a MIDI track.
 
-The installer puts the device program at
-`~/Library/Application Support/LumiPaint/lumi_paint.littlefoot`. It does **not**
-upload the program automatically. If macOS blocks the app, see
+The installer puts both device programs in
+`~/Library/Application Support/LumiPaint/`. It does **not**
+upload either one automatically. If macOS blocks the app, see
 [Apple's Open Anyway instructions](https://support.apple.com/102445).
 
 ### Finish setup in your DAW

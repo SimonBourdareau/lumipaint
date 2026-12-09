@@ -29,7 +29,7 @@ dashboard_handoff() {
 
 If your LUMI already has the LumiPaint program, choose Cancel to finish. You can also test plugin loading without setting up a keyboard.
 
-For a new setup, connect LUMI by USB. ROLI Dashboard must show firmware 1.3.0 or later. Drag the selected lumi_paint.littlefoot file onto your keyboard's picture in Dashboard. A dim rainbow is the expected result.
+For a new setup, connect the keyboard by USB. ROLI Dashboard must show firmware 1.3.0 or later. Drag the program for your keyboard onto its picture in Dashboard: lumipaint_lumi_keys.littlefoot for LUMI Keys and the Piano M, lumipaint_roli_piano.littlefoot for the 49-key ROLI Piano. A dim rainbow is the expected result.
 
 This replaces the keyboard's current program. The repository documents Dashboard's factory reset as the way to restore ROLI's program.
 
@@ -42,7 +42,7 @@ ROLI Dashboard could not be opened. If it is not installed on this Mac, install 
 
 You can finish now and test LumiPaint in your DAW. If your keyboard already has the LumiPaint program, you do not need to upload it again.
 
-For a new keyboard setup, open Dashboard after installing it and drag in lumi_paint.littlefoot. Finder will show the saved file next." >/dev/null
+For a new keyboard setup, open Dashboard after installing it and drag in the program for your keyboard. Finder will show the saved files next." >/dev/null
     fi
     if ! reveal_program "$installed_program"; then
         show_notice "Your LumiPaint plugins are installed, but Finder could not show the keyboard program.
@@ -89,11 +89,13 @@ fail() { echo "LumiPaint setup: $*" >&2; exit 1; }
 #
 if [[ -d "$script_dir/LumiPaint.vst3" ]]; then
     payload_dir=$script_dir
-    program_file="$script_dir/lumi_paint.littlefoot"
+    program_file="$script_dir/lumipaint_lumi_keys.littlefoot"
+    piano_file="$script_dir/lumipaint_roli_piano.littlefoot"
 else
     repo_dir=$(CDPATH= cd -- "$script_dir/../.." && pwd)
     payload_dir="$repo_dir/build-macos"
-    program_file="$repo_dir/device/lumi_paint.littlefoot"
+    program_file="$repo_dir/device/lumipaint_lumi_keys.littlefoot"
+    piano_file="$repo_dir/device/lumipaint_roli_piano.littlefoot"
 fi
 
 for format in vst3 clap; do
@@ -105,8 +107,9 @@ for format in vst3 clap; do
     [[ " $architectures " == *" $(uname -m) "* ]] || fail "This build ($architectures) does not match this Mac ($(uname -m))."
 done
 [[ -s "$program_file" ]] || fail "The Littlefoot program is missing: $program_file"
+[[ -s "$piano_file" ]] || fail "The Littlefoot program is missing: $piano_file"
 if $check_only; then
-    echo "PASS: Mac plugin bundles, signatures, architecture and Littlefoot file."
+    echo "PASS: Mac plugin bundles, signatures, architecture and both Littlefoot files."
     echo "No files installed and no device program uploaded."
     exit 0
 fi
@@ -124,8 +127,9 @@ fi
 support_dir="$library_dir/Application Support/LumiPaint"
 destinations=("$library_dir/Audio/Plug-Ins/VST3/LumiPaint.vst3"
               "$library_dir/Audio/Plug-Ins/CLAP/LumiPaint.clap"
-              "$support_dir/lumi_paint.littlefoot")
-names=(LumiPaint.vst3 LumiPaint.clap lumi_paint.littlefoot)
+              "$support_dir/lumipaint_lumi_keys.littlefoot"
+              "$support_dir/lumipaint_roli_piano.littlefoot")
+names=(LumiPaint.vst3 LumiPaint.clap lumipaint_lumi_keys.littlefoot lumipaint_roli_piano.littlefoot)
 for destination in "${destinations[@]}"; do
     [[ ! -L "$destination" ]] || fail "Refusing to replace a symbolic link: $destination"
 done
@@ -133,7 +137,7 @@ mkdir -p "$support_dir/Backups"
 stage_dir=$(mktemp -d "$support_dir/.setup.XXXXXX")
 backup_dir=$(mktemp -d "$support_dir/Backups/install.XXXXXX")
 changed=0
-had_previous=(false false false)
+had_previous=(false false false false)
 rollback() {
     result=$?
     trap - EXIT
@@ -157,7 +161,8 @@ trap 'exit 143' TERM
 # avoids leaving old nested CLAP binaries or stale signing resources behind.
 /usr/bin/ditto "$payload_dir/LumiPaint.vst3" "$stage_dir/LumiPaint.vst3"
 /usr/bin/ditto "$payload_dir/LumiPaint.clap" "$stage_dir/LumiPaint.clap"
-cp "$program_file" "$stage_dir/lumi_paint.littlefoot"
+cp "$program_file" "$stage_dir/lumipaint_lumi_keys.littlefoot"
+cp "$piano_file" "$stage_dir/lumipaint_roli_piano.littlefoot"
 for ((i=0; i<${#destinations[@]}; i++)); do
     destination=${destinations[i]}
     mkdir -p "$(dirname -- "$destination")"

@@ -65,5 +65,6 @@ if [ "$install" = 1 ]; then
 
     echo
     echo "Rescan plugins in your DAW. The keyboard still has to be flashed with"
-    echo "device/lumi_paint.littlefoot through ROLI Dashboard before anything lights."
+    echo "device/lumipaint_lumi_keys.littlefoot, or device/lumipaint_roli_piano.littlefoot"
+    echo "for the 49-key ROLI Piano, through ROLI Dashboard before anything lights."
 fi

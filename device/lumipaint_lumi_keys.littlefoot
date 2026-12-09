@@ -1,5 +1,5 @@
 /*
-<metadata description="LumiPaint - per-note colour for LUMI Keys. Drive it from the LumiPaint plugin (CLAP or VST3) in your DAW; on its own this program shows nothing. github.com/SimonBourdareau/lumipaint" target="Lumi">
+<metadata description="LumiPaint 24-key - per-note colour for LUMI Keys and ROLI Piano M. The 49-key ROLI Piano takes lumipaint_roli_piano.littlefoot instead. Drive it from the LumiPaint plugin (CLAP or VST3) in your DAW; on its own this program shows nothing. github.com/SimonBourdareau/lumipaint" target="Lumi">
 </metadata>
 */
 
@@ -225,6 +225,7 @@ int lastOctaveSeen;
 
 int lastSentPos;
 int lastSentLow;
+int lastSentKeys;
 
 // Counts pollWindow passes, so the reports repeat occasionally instead of only when
 // something changes.
@@ -239,6 +240,7 @@ const int kRangeTag = 0x4C50;
 const int kReportStatus = 0xA0;
 const int kSlotWidth    = 100;
 const int kSlotBase     = 101;
+const int kSlotKeys     = 102;
 const int kSlotBlock    = 110;
 
 void sendReport(int slot, int value) {
@@ -447,6 +449,21 @@ void pollWindow() {
     if (w != lastSentWidth || sayAgain) {
         lastSentWidth = w;
         sendReport(kSlotWidth, w);
+    }
+
+    /*
+        How many keys this block has.
+
+        Two keyboards in the family run LumiPaint and they are not the same width: a
+        LUMI Keys or a Piano M is twenty-four keys, a ROLI Piano is forty-nine. The
+        plugin only sends colour to keys a keyboard can show, and it had no way to ask
+        - it assumed twenty-four, which silences the top half of a Piano. The number
+        never changes while a program runs, so it rides along with the periodic repeat
+        rather than being polled, and costs one message every eight seconds.
+    */
+    if (numKeys != lastSentKeys || sayAgain) {
+        lastSentKeys = numKeys;
+        sendReport(kSlotKeys, numKeys);
     }
 
     /* The periodic re-report, restored.
@@ -1209,6 +1226,7 @@ void initialise() {
     linkOctaves = 1;
     pendingConfigItem = -1;
     lastSentWidth = 0 - 1;
+    lastSentKeys = 0 - 1;
     lastSentBase = 0 - 1;
     slowTick = 0;
     pendingFrame = 0;

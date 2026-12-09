@@ -63,8 +63,10 @@ echo   Done. Rescan plugins in your DAW and LumiPaint will appear.
 echo.
 echo   One thing left, and nothing can do it for you:
 echo.
-echo     Open ROLI Dashboard and drag lumi_paint.littlefoot - in this folder -
-echo     onto the picture of your keyboard. The keyboard needs firmware 1.3.0
+echo     Open ROLI Dashboard and drag the program for your keyboard - both are in
+echo     the device folder - onto the picture of it. LUMI Keys and Piano M take
+echo     lumipaint_lumi_keys.littlefoot, the 49-key ROLI Piano takes
+echo     lumipaint_roli_piano.littlefoot. The keyboard needs firmware 1.3.0
 echo     or later, and this replaces ROLI's own program until you factory reset.
 echo.
 echo   Until that is done the plugin loads but the keyboard will not light.

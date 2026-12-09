@@ -17,7 +17,8 @@ for format in vst3 clap; do
     /usr/bin/ditto --norsrc --noextattr --noacl \
         "$repo_dir/build-macos/LumiPaint.$format" "$resources/LumiPaint.$format"
 done
-cp "$repo_dir/device/lumi_paint.littlefoot" "$resources/"
+cp "$repo_dir/device/lumipaint_lumi_keys.littlefoot" "$resources/"
+cp "$repo_dir/device/lumipaint_roli_piano.littlefoot" "$resources/"
 cp "$script_dir/install-macos.command" "$resources/"
 cp "$repo_dir/LICENSE" "$package_dir/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
@@ -28,7 +29,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Install LumiPaint</string>
 <key>CFBundleExecutable</key><string>Install LumiPaint</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.2.0</string>
+<key>CFBundleShortVersionString</key><string>1.2.1</string>
 <key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -51,9 +52,10 @@ LumiPaint for macOS
 
 1. Save your work and quit Ableton Live or any other DAW.
 2. Double-click Install LumiPaint.app and choose Install.
-3. Choose Open Dashboard. Connect LUMI by USB and drag the selected
-   lumi_paint.littlefoot file onto your keyboard's picture in Dashboard.
-   Firmware 1.3.0 or later is required. Expect a dim rainbow.
+3. Choose Open Dashboard. Connect the keyboard by USB and drag the selected
+   program onto its picture in Dashboard: lumipaint_lumi_keys.littlefoot for
+   LUMI Keys and the Piano M, lumipaint_roli_piano.littlefoot for the 49-key
+   ROLI Piano. Firmware 1.3.0 or later is required. Expect a dim rainbow.
 4. Reopen Live, enable VST3 system folders in Settings > Plug-Ins and rescan.
 5. Load LumiPaint on a MIDI track and select your LUMI USB port.
 

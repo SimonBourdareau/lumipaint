@@ -180,7 +180,7 @@ if [ -n "$bad" ]; then
 fi
 echo "  dependencies: Windows system DLLs only"
 echo
-echo "device program: drag device/lumi_paint.littlefoot onto the keyboard in ROLI Dashboard"
+echo "device program: drag device/lumipaint_lumi_keys.littlefoot (24-key) or device/lumipaint_roli_piano.littlefoot (49-key) onto the keyboard in ROLI Dashboard"
 echo
 echo "install:  cp LumiPaint.clap \"$LOCALAPPDATA/Programs/Common/CLAP/\""
 

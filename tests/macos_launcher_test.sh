@@ -19,7 +19,8 @@ for format in vst3 clap; do
     case "$format" in vst3) directory=VST3 ;; clap) directory=CLAP ;; esac
     /usr/bin/codesign --verify --deep --strict "$library/Audio/Plug-Ins/$directory/LumiPaint.$format"
 done
-cmp "$app/Contents/Resources/lumi_paint.littlefoot" "$library/Application Support/LumiPaint/lumi_paint.littlefoot"
+cmp "$app/Contents/Resources/lumipaint_lumi_keys.littlefoot" "$library/Application Support/LumiPaint/lumipaint_lumi_keys.littlefoot"
+cmp "$app/Contents/Resources/lumipaint_roli_piano.littlefoot" "$library/Application Support/LumiPaint/lumipaint_roli_piano.littlefoot"
 mv "$app/Contents/Resources/install-macos.command" "$app/Contents/Resources/hidden.command"
 if "$launcher" --check; then
     echo 'FAIL: incomplete app accepted' >&2; exit 1
