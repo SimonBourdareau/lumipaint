@@ -645,11 +645,19 @@ private:
         */
         /* What is reaching the keyboard, in numbers rather than impressions. */
         ImGui::SameLine (0.0f, 12.0f);
-        ImGui::TextDisabled ("%d notes/s, %d msg/s (%d kbit/s), tick %d ms",
+        ImGui::TextDisabled ("%d notes/s, %d msg/s (%d kbit/s), tick %d ms, sysex %d/%d",
                              owner->link.notesPerSecond.load (std::memory_order_relaxed),
                              owner->link.messagesPerSecond.load (std::memory_order_relaxed),
                              (owner->link.messagesPerSecond.load (std::memory_order_relaxed) * 30) / 1000,
-                             owner->link.measuredTickMs.load (std::memory_order_relaxed));
+                             owner->link.measuredTickMs.load (std::memory_order_relaxed),
+                             owner->link.sysexTaken.load (std::memory_order_relaxed),
+                             owner->link.sysexSeen.load (std::memory_order_relaxed));
+
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip ("sysex read / sysex received.\n"
+                               "0/0: nothing is arriving - port, driver, or the keyboard\n"
+                               "only announces itself on connection.\n"
+                               "0/n: arriving and being rejected by the reader.");
 
         ImGui::SameLine (0.0f, 20.0f);
 

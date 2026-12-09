@@ -926,6 +926,7 @@ private:
     std::atomic<int> windowHigh;
     std::atomic<int> blockCount;
     std::atomic<int> blockKeys;
+
     std::atomic<int> messagesIn;
     std::atomic<int> lastCcIn;
     std::atomic<int> directIn;
@@ -1003,6 +1004,19 @@ public:
     std::atomic<int> baseReported;
 
     std::atomic<int> notesWritten;
+    /*
+        Two counts, because "no names and no battery" has two completely different
+        causes and they need different fixes.
+
+        The first is every SysEx packet the port handed over, the second is every one
+        that turned out to be a topology announcement this could read. Zero and zero
+        means nothing is arriving at all - the port, the driver or a keyboard that only
+        announces itself on connection. A rising first with a flat second means the
+        packets are arriving and being thrown away, which is this code's fault.
+    */
+    std::atomic<int> sysexSeen;
+    std::atomic<int> sysexTaken;
+
     std::atomic<int> notesPerSecond;
     std::atomic<int> measuredTickMs;
     int rateWindowMs = 0;

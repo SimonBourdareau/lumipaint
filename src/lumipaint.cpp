@@ -319,6 +319,8 @@ LumiLink::LumiLink()
     windowHigh.store (127, std::memory_order_relaxed);
     blockCount.store (0, std::memory_order_relaxed);
     blockKeys.store (24, std::memory_order_relaxed);
+    sysexSeen.store (0, std::memory_order_relaxed);
+    sysexTaken.store (0, std::memory_order_relaxed);
     sendLow.store (0, std::memory_order_relaxed);
     sendHigh.store (127, std::memory_order_relaxed);
     messagesIn.store (0, std::memory_order_relaxed);
@@ -606,6 +608,7 @@ void LumiLink::handleIncoming (const unsigned char *bytes, size_t length)
     /* A keyboard's own announcements, which the three-byte decoder below has no shape for. */
     if (length > 3 && bytes[0] == 0xf0)
     {
+        sysexSeen.fetch_add (1, std::memory_order_relaxed);
         readDeviceSysex (bytes, length);
         return;
     }
@@ -3722,6 +3725,8 @@ void LumiLink::readDeviceSysex (const unsigned char *data, size_t size)
 
     if (serials.empty() && names.empty() && versions.empty())
         return;
+
+    sysexTaken.fetch_add (1, std::memory_order_relaxed);
 
     const std::lock_guard<std::mutex> lock (unitMutex);
 
