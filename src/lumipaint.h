@@ -82,6 +82,10 @@ const uint8_t kCcBlockLow          = 49;
 const uint8_t kReportStatus        = 0xa0;
 const uint8_t kSlotWidth           = 100;
 const uint8_t kSlotBase            = 101;
+/* How many keys one block has. Twenty-four on a LUMI Keys or a Piano M, forty-nine on
+   a ROLI Piano. Assumed to be twenty-four until a keyboard says otherwise, which is
+   what a keyboard running a LumiPaint older than 1.2.1 will leave it at. */
+const uint8_t kSlotKeys            = 102;
 const uint8_t kSlotBlock           = 110;
 
 /*
@@ -108,7 +112,7 @@ inline bool isReportSlot (uint8_t slot)
         if (slot == item)
             return true;
 
-    return slot == kSlotWidth || slot == kSlotBase
+    return slot == kSlotWidth || slot == kSlotBase || slot == kSlotKeys
         || (slot >= kSlotBlock && slot < kSlotBlock + 5);
 }
 const uint8_t kCcWindowBase        = 46;
@@ -150,7 +154,7 @@ const uint32_t kStateMagic   = 0x4c554d31;
     there was no way to tell from the plugin which one was running. The number goes up
     with every change that reaches a keyboard, and comes off once this settles.
 */
-const char * const kPluginVersion = "1.2.0 build 2";
+const char * const kPluginVersion = "1.2.1 build 24";
 
 /*
     A paint gradient, as a handful of colour stops.
@@ -238,6 +242,17 @@ public:
     void setOctave (int octave);
     void applyMirroredConfig (int item, int value);
     void setClusterWidth (int blocks);
+
+    /*
+        How wide one block is, in keys.
+
+        Two keyboards run LumiPaint and they are not the same size, so the span of a
+        block cannot be the constant it used to be: assuming twenty-four on a ROLI
+        Piano builds a window that covers its bottom two octaves and silences every key
+        above them. The device reports it; this is the default until it does.
+    */
+    void setBlockKeys (int keys);
+    int getBlockKeys() const { return blockKeys.load (std::memory_order_relaxed); }
 
     /* The range of notes actually sent to the keyboard: what it can show, or the whole
        128 when nothing has reported yet. */
@@ -910,6 +925,7 @@ private:
     std::atomic<int> windowLow;
     std::atomic<int> windowHigh;
     std::atomic<int> blockCount;
+    std::atomic<int> blockKeys;
     std::atomic<int> messagesIn;
     std::atomic<int> lastCcIn;
     std::atomic<int> directIn;
